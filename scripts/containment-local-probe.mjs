@@ -176,6 +176,43 @@ async function setup() {
       .insert({ profile_id: data.user.id, position: 0, storage_path: path });
     if (rowErr) throw new Error(`${person.email} photo row: ${rowErr.message}`);
   }
+
+  await publishSeedPhotographs();
+}
+
+/**
+ * On the content-moderation shape, mark the fixtures' photographs approved.
+ *
+ * ❗ Without this, every assertion in this probe about photographs is answered
+ * by MODERATION rather than by containment. A freshly inserted photograph is
+ * `pending`, which is invisible to everybody but its owner and a moderator --
+ * so "the photograph bytes can be fetched" reads as closed with no containment
+ * applied at all, and the probe reported 50 passed / 10 failed with every
+ * failure saying `was closed, expected OPEN`.
+ *
+ * That is the same mistake as an assertion refused by a missing GRANT: a true
+ * result for the wrong reason. This probe exists to measure what suspension, a
+ * stage demotion, a block and rotated paths each close, and it can only do that
+ * from a baseline where the photograph is visible.
+ *
+ * The service role is the only caller the moderation guard lets write these
+ * columns directly, which is what makes this possible without inventing a
+ * moderator fixture. A no-op on the pre-moderation shape, where the columns do
+ * not exist.
+ */
+async function publishSeedPhotographs() {
+  const probe = await db.from("profile_photos").select("moderation_state").limit(1);
+  if (probe.error) return; // pre-moderation shape: nothing to publish
+
+  const { error } = await db
+    .from("profile_photos")
+    .update({
+      moderation_state: "approved",
+      moderated_at: new Date().toISOString(),
+      moderated_by: ids.seed ?? null,
+    })
+    .in("profile_id", Object.values(ids).filter(Boolean));
+  if (error) throw new Error(`publishing seed photographs: ${error.message}`);
 }
 
 /** Reset the seed to a plain, visible, unsuspended member. */

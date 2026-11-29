@@ -95,7 +95,69 @@ alter table public.profile_photos
   add column moderation_state public.photo_moderation_state
     not null default 'grandfathered',
   add column moderated_at timestamptz,
-  add column moderated_by uuid references auth.users (id) on delete set null,
+  /*
+   * ❗ NO FOREIGN KEY, deliberately. This column records WHO decided, and the
+   * record has to outlive the account.
+   *
+   * It was `references auth.users (id) on delete set null`, and that made
+   * deleting any account which had reviewed a photograph fail outright --
+   * TWICE over, independently:
+   *
+   *   1. The referential action issues `UPDATE profile_photos SET
+   *      moderated_by = NULL`. `profile_photos_guard_moderation()` below is a
+   *      `before update` trigger that raises unless the caller is a moderator
+   *      or the service role -- and a referential action carries no JWT, so
+   *      `auth.role()` is neither and the guard raises
+   *      `photo moderation state is not yours to set`.
+   *   2. Even with that trigger disabled, the same UPDATE violates
+   *      `profile_photos_decision_is_attributed` below, which requires
+   *      `moderated_at is not null AND moderated_by is not null` for every
+   *      approved or rejected row.
+   *
+   * Both were measured, not reasoned about: `delete from auth.users` as
+   * `postgres` produced the first error, and the second appeared only after
+   * `disable trigger`. GoTrue connects with its own database role and no
+   * request JWT, so the **Admin API is in exactly the same position** and
+   * answered `Database error deleting user` -- which is what an administrator
+   * actually saw, with nothing in it to suggest a photograph was the cause.
+   *
+   * ❗ So narrowing the guard to permit "only nulls the attribution" -- the fix
+   * this was first expected to need -- would have fixed one failure and left
+   * the other. Removing the foreign key fixes both, because there is then no
+   * cascading UPDATE for either to object to. Nothing is permitted that was
+   * forbidden; a statement simply stops being issued.
+   *
+   * WHY ATTRIBUTION SURVIVES THE ACCOUNT, deliberately. The alternatives all
+   * destroy or weaken the audit trail:
+   *
+   *   - nulling `moderated_by` erases who decided, which is the one fact this
+   *     column exists to hold, and would force the attribution constraint to
+   *     be relaxed permanently to accommodate a single delete path;
+   *   - `on delete set default` needs a sentinel moderator id that must exist
+   *     for ever, and still trips the guard.
+   *
+   * Keeping the uuid costs nothing and preserves the trail: decisions stay
+   * correlatable to each other and to the auth logs. This project already
+   * accepts the same shape in `member_reports_archive`, which exists so report
+   * history survives profile deletion.
+   *
+   * WHAT IS GIVEN UP: referential integrity to `auth.users`. The id may no
+   * longer resolve to an account. Nothing joins this column to `auth.users` --
+   * checked across `supabase/`, `apps/web` and `apps/mobile` before removing
+   * the constraint -- so no query or screen depends on it resolving.
+   *
+   * WHAT IS NOT WEAKENED: the guard trigger, the attribution check constraint
+   * and the column privileges are all unchanged. `authenticated` still holds
+   * UPDATE on `position` alone, so no member gains any write access here --
+   * including to the departed moderator's id, which is the most tempting value
+   * to forge precisely because it now belongs to nobody.
+   *
+   * ❗ A uuid is not anonymous. It identifies the person who made each
+   * decision, and it remains personal data after the account is gone. It is
+   * retained because moderation decisions are a safety record, not because it
+   * has stopped being about somebody -- see docs/20-moderation-retention.md.
+   */
+  add column moderated_by uuid,
   add column rejection_reason public.photo_rejection_reason;
 
 alter table public.profile_photos
@@ -1373,9 +1435,17 @@ create trigger profiles_screen_text
 --
 --   * `profile_photos` rows go with the profile, by the existing
 --     `on delete cascade`, in every moderation state including rejected;
---   * `moderated_by` is `on delete set null`, so deleting a MODERATOR's account
---     does not cascade into deleting the photographs they reviewed -- which
---     would be a spectacular way to lose a member's profile;
+--   * `moderated_by` carries NO foreign key, so deleting a MODERATOR's account
+--     does not cascade into the photographs they reviewed -- which would be a
+--     spectacular way to lose a member's profile -- and does not fail either.
+--     ❗ It WAS `on delete set null`, and that made the delete fail outright:
+--     the cascading UPDATE tripped `profile_photos_guard_moderation()`, and
+--     with that trigger disabled it tripped
+--     `profile_photos_decision_is_attributed` as well. Two independent
+--     failures, so permitting the guard to null the attribution would have
+--     fixed only one. See the column comment above and
+--     docs/20-moderation-retention.md. The decision, its timestamp and its
+--     attribution all survive the reviewer's account, deliberately;
 --   * the storage objects are removed by the client before the account goes,
 --     through the existing "Members delete their own photo files" policy, which
 --     is unchanged and does not consult moderation state;

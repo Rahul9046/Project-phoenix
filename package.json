@@ -50,6 +50,7 @@
     "fixtures:local": "node scripts/local-fixtures.mjs",
     "security:local:mutations": "node scripts/local-mutation-check.mjs",
     "moderation:local": "node scripts/local-moderation.mjs",
+    "moderation:local:mutations": "node --no-warnings scripts/moderation-mutation-check.mjs",
     "blocks:local": "node scripts/local-blocks.mjs",
     "blocks:local:mutations": "node --no-warnings scripts/block-privacy-mutation-check.mjs",
     "containment:local": "node scripts/local-containment.mjs",
