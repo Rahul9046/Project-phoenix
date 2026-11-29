@@ -239,6 +239,100 @@ comment on function public.may_meet(uuid) is
   'True when the calling account and the given account are of the same kind. Caller-relative on purpose, so it cannot be used to classify the population.';
 
 -- ---------------------------------------------------------------------------
+-- The same question again, for the three guards that must not be fooled by a
+-- snapshot taken before they waited
+-- ---------------------------------------------------------------------------
+--
+-- ❗ WHY A SECOND FUNCTION EXISTS. Measured against a local stack with two
+-- real concurrent sessions, not reasoned about:
+--
+--   1. The conversion holds `select ... for update` on the five profile rows.
+--   2. A member calls `express_interest` on one of them. The insert into
+--      `member_interests` needs the foreign key's KEY SHARE lock on those same
+--      rows, so it BLOCKS. So far so good -- and this is the part the
+--      procedure's "the lock holds them for the duration" claim got right.
+--   3. The conversion commits. The member unblocks and the insert proceeds.
+--   4. `member_interests_guard_kind` re-checks, passes, and a cross-kind
+--      interest row COMMITS.
+--
+-- Step 4 is the defect. The guard is volatile plpgsql, but the expression
+-- `public.accounts_may_meet(new.from_id, new.to_id)` has no FROM clause, so
+-- plpgsql evaluates it as a *simple expression* against the snapshot already
+-- active for the statement -- and that snapshot was taken BEFORE the statement
+-- waited on the lock. `accounts_may_meet` is additionally `stable`, which is a
+-- promise to use the caller's snapshot rather than a fresh one. The lock
+-- defers the write; it does nothing to refresh what the write then sees.
+--
+-- So the row lock was never the safeguard. This is, and it is the standard
+-- answer to a read-modify-write across a concurrent update: take the lock as
+-- part of the read. A locking read follows the row's update chain, so after a
+-- lock wait it returns the version the committed conversion left behind, not
+-- the one the snapshot remembers.
+--
+-- `for key share` and not something stronger, deliberately:
+--
+--   * It is the SAME strength the foreign key already takes on these rows for
+--     every one of these inserts, so no new class of contention is created and
+--     ordinary member traffic is not slowed down.
+--   * It conflicts with `for update`, which is what the conversion takes. That
+--     is the conflict that serialises the decision.
+--   * It does NOT conflict with `for no key update`, which is what a plain
+--     `update profiles set ...` takes -- so a member editing their own profile
+--     never blocks somebody else's message.
+--
+-- ❗ The conversion procedure's `select ... for update` is therefore
+-- load-bearing and not belt-and-braces. A conversion run as a bare UPDATE
+-- would take only `for no key update`, which does not conflict with the lock
+-- below. `docs/19-demonstration-isolation.md` says so where the procedure is
+-- written down.
+--
+-- Rows are locked in id order so that two of these running against the same
+-- pair in opposite directions cannot deadlock against each other.
+--
+-- The READ surfaces deliberately keep using `accounts_may_meet` and
+-- `may_meet`. Discovery, the profile, the photograph policy and the counts
+-- must never take a row lock to answer a question, and a read that is a few
+-- milliseconds stale during the conversion shows a profile that was there a
+-- moment ago -- which is what the next statement already corrects.
+
+create or replace function public.accounts_may_meet_now(a uuid, b uuid)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  lower_id  uuid := least(a, b);
+  higher_id uuid := greatest(a, b);
+  kind_lower  public.account_kind;
+  kind_higher public.account_kind;
+begin
+  select p.account_kind into kind_lower
+    from public.profiles p where p.id = lower_id for key share;
+
+  select p.account_kind into kind_higher
+    from public.profiles p where p.id = higher_id for key share;
+
+  -- Fails CLOSED, exactly as `accounts_may_meet` does: a missing profile on
+  -- either side is not a reason to allow contact. When a = b both reads hit
+  -- the same row and the answer is true, which is also what the stable version
+  -- answers.
+  if kind_lower is null or kind_higher is null then
+    return false;
+  end if;
+
+  return kind_lower = kind_higher;
+end;
+$$;
+
+revoke execute on function public.accounts_may_meet_now(uuid, uuid)
+  from public, anon, authenticated;
+
+comment on function public.accounts_may_meet_now(uuid, uuid) is
+  'Like accounts_may_meet, but takes a FOR KEY SHARE lock on both profile rows so the answer is the latest committed one even after waiting on a concurrent conversion. For the BEFORE triggers that gate writes only -- never for a read surface. Not granted to clients.';
+
+-- ---------------------------------------------------------------------------
 -- Discovery
 -- ---------------------------------------------------------------------------
 --
@@ -543,7 +637,9 @@ security definer
 set search_path = public
 as $$
 begin
-  if not public.accounts_may_meet(new.from_id, new.to_id) then
+  -- `_now`, not `accounts_may_meet`: this is the re-check that has to survive
+  -- waiting on the conversion's row lock. See the note above the function.
+  if not public.accounts_may_meet_now(new.from_id, new.to_id) then
     raise exception 'unavailable';
   end if;
 
@@ -579,7 +675,9 @@ security definer
 set search_path = public
 as $$
 begin
-  if not public.accounts_may_meet(new.member_a, new.member_b) then
+  -- Same reason as `member_interests_guard_kind`, and the same race: two
+  -- reciprocal interests already in flight when an account is converted.
+  if not public.accounts_may_meet_now(new.member_a, new.member_b) then
     raise exception 'unavailable';
   end if;
 
@@ -623,7 +721,9 @@ begin
     return new;
   end if;
 
-  if not public.accounts_may_meet(new.sender_id, other) then
+  -- `_now` here too: a message already in flight when the other party is
+  -- converted must not land.
+  if not public.accounts_may_meet_now(new.sender_id, other) then
     raise exception 'unavailable';
   end if;
 

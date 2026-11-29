@@ -50,7 +50,10 @@
     "fixtures:local": "node scripts/local-fixtures.mjs",
     "security:local:mutations": "node scripts/local-mutation-check.mjs",
     "moderation:local": "node scripts/local-moderation.mjs",
+    "containment:local": "node scripts/local-containment.mjs",
     "demonstration:local": "node scripts/local-demonstration.mjs",
-    "demonstration:local:mutations": "node scripts/demonstration-mutation-check.mjs"
+    "demonstration:local:concurrency": "node --no-warnings scripts/demonstration-concurrency-check.mjs",
+    "demonstration:local:mutations": "node scripts/demonstration-mutation-check.mjs",
+    "conversion:local": "node --no-warnings scripts/conversion-safeguards-check.mjs"
   }
 }
