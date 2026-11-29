@@ -88,6 +88,43 @@ const PEOPLE = [
     seeking: ["man"],
   },
   /*
+   * A second moderator, who exists only to be deleted.
+   *
+   * The deletion assertions need a moderator who has reviewed photographs and
+   * then leaves, and they must not take the main moderator with them -- the
+   * probe has to go on proving that moderation still works AFTER somebody who
+   * moderated has gone. So this one reviews a few photographs near the end and
+   * is then removed through the Admin API.
+   */
+  {
+    key: "leaver",
+    email: "mod-admin-leaving@seed.local",
+    first_name: "Nalini",
+    gender: "woman",
+    seeking: ["man"],
+  },
+  /*
+   * Two members who exist only to own the photographs the leaving moderator
+   * reviews. They are separate from `owner` and `other` on purpose: those two
+   * have accumulated photographs through every section above, and
+   * `profile_photos_limit` caps a profile at six. Borrowing them made this
+   * section fail for a reason that had nothing to do with what it tests.
+   */
+  {
+    key: "subjectA",
+    email: "mod-subject-a@seed.local",
+    first_name: "Lakshmi",
+    gender: "woman",
+    seeking: ["man"],
+  },
+  {
+    key: "subjectB",
+    email: "mod-subject-b@seed.local",
+    first_name: "Ravi",
+    gender: "man",
+    seeking: ["woman"],
+  },
+  /*
    * Two demonstration accounts, for the isolation assertions.
    *
    * `account_kind` is set through the service role below rather than here,
@@ -238,10 +275,36 @@ async function setup() {
   const { error } = await db
     .from("ops_config")
     .upsert(
-      { key: "moderation_admins", value: ["mod-admin@seed.local"] },
+      {
+        key: "moderation_admins",
+        value: ["mod-admin@seed.local", "mod-admin-leaving@seed.local"],
+      },
       { onConflict: "key" },
     );
   if (error) throw new Error(`ops_config: ${error.message}`);
+}
+
+/**
+ * Remove every fixture this probe created.
+ *
+ * ❗ It had no teardown, and that leaked across probes. Its two demonstration
+ * fixtures survived each run, so `demonstration-local-probe.mjs` -- which
+ * asserts an absolute `demonstration === 4` from `account_kind_counts` -- saw 5
+ * or 6 and failed, for a reason that had nothing to do with demonstration
+ * isolation. Order-dependent suites are worse than slow ones: the failure
+ * points at the wrong feature.
+ *
+ * This is also the first teardown in the repository that can simply delete a
+ * moderator. Before the Stage 5B.3B.2 correction it could not: the delete would
+ * have failed on the photographs they reviewed, which is exactly how the defect
+ * was found in the first place.
+ */
+async function teardown() {
+  for (const person of PEOPLE) {
+    const id = ids[person.key];
+    if (!id) continue;
+    await db.auth.admin.deleteUser(id).catch(() => {});
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1109,6 +1172,330 @@ async function main() {
     .select("proname")
     .then(() => ({ data: null }), () => ({ data: null }));
   void bulkPublishers;
+
+  // -------------------------------------------------------------------------
+  // Stage 5B.3B.2: a moderator can leave, and their decisions survive
+  // -------------------------------------------------------------------------
+  /*
+   * ❗ This section is why `profile_photos.moderated_by` carries NO foreign key.
+   *
+   * It used to be `references auth.users (id) on delete set null`, and deleting
+   * any account that had reviewed a photograph failed outright -- TWICE over,
+   * independently:
+   *
+   *   1. The referential action issues `UPDATE profile_photos SET
+   *      moderated_by = NULL`, and `profile_photos_guard_moderation()` raises
+   *      `photo moderation state is not yours to set`, because a cascade
+   *      carries no JWT so `auth.role()` is neither `service_role` nor a
+   *      moderator.
+   *   2. Even with that trigger disabled, the same UPDATE violates
+   *      `profile_photos_decision_is_attributed`, which requires
+   *      `moderated_at is not null AND moderated_by is not null` for every
+   *      approved or rejected row.
+   *
+   * So permitting the guard to null the attribution would have fixed one
+   * failure and left the other. Removing the foreign key fixes both, because
+   * there is then no cascading UPDATE at all -- and it keeps the attribution
+   * rather than erasing it.
+   *
+   * Account deletion is a legal obligation as well as a product promise, so
+   * `Database error deleting user` is not an acceptable end state for it.
+   */
+  console.log("\nA moderator's account can be deleted, and their decisions survive");
+
+  // Three photographs for the leaving moderator to review: two approved and one
+  // rejected, so both branches of `profile_photos_decision_is_attributed` are
+  // exercised, and more than one row so a multi-row cascade is covered.
+  const leaverReviewed = [];
+  for (const [index, verdict] of [["approve"], ["approve"], ["reject"]].entries()) {
+    const owner = index === 2 ? "subjectB" : "subjectA";
+    const path = `${ids[owner]}/${Date.now()}-leaver-${index}.jpg`;
+    await uploadAs(tokens[owner], path);
+    const row = await asMember(tokens[owner], "/rest/v1/profile_photos", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({
+        profile_id: ids[owner],
+        storage_path: path,
+        position: 20 + index,
+      }),
+    });
+    const id = Array.isArray(row.body) ? row.body[0]?.id : null;
+    if (!id) {
+      throw new Error(
+        `could not create a photo row for the leaver (${index}): ` +
+          `http ${row.status} ${JSON.stringify(row.body).slice(0, 200)}`,
+      );
+    }
+    if (verdict[0] === "approve") {
+      await rpc(tokens.leaver, "approve_photo", { photo_id: id });
+    } else {
+      await rpc(tokens.leaver, "reject_photo", { photo_id: id, reason: "unclear" });
+    }
+    leaverReviewed.push({ id, owner, path, verdict: verdict[0] });
+  }
+
+  const before = await db
+    .from("profile_photos")
+    .select("id, moderation_state, moderated_at, moderated_by, rejection_reason")
+    .in("id", leaverReviewed.map((r) => r.id));
+
+  ok(
+    (before.data ?? []).length === 3 &&
+      before.data.every((r) => r.moderated_by === ids.leaver),
+    "the leaving moderator has reviewed three photographs, attributed to them",
+    `${(before.data ?? []).length} rows`,
+  );
+  ok(
+    (before.data ?? []).filter((r) => r.moderation_state === "approved").length === 2 &&
+      (before.data ?? []).filter((r) => r.moderation_state === "rejected").length === 1,
+    "...two approved and one rejected, so both constraint branches are covered",
+  );
+
+  // Another member's photograph, which must be untouched by any of this.
+  const bystander = await db
+    .from("profile_photos")
+    .select("id, moderation_state, moderated_by")
+    .eq("profile_id", ids.owner)
+    .limit(1);
+  const bystanderBefore = bystander.data?.[0] ?? null;
+
+  /*
+   * The real test: the Supabase Admin API, not `psql`.
+   *
+   * GoTrue connects with its own database role and no request JWT, which is
+   * exactly the position a referential action is in -- so the Admin API is the
+   * caller that actually failed in production-shaped testing, with the opaque
+   * `Database error deleting user`. A `delete from auth.users` as `postgres`
+   * reproduces it too, but only the Admin API is the path an administrator
+   * really uses.
+   */
+  const { error: deleteError } = await db.auth.admin.deleteUser(ids.leaver);
+  ok(
+    !deleteError,
+    "❗ the Admin API can delete a moderator who has reviewed photographs",
+    deleteError ? deleteError.message : "",
+  );
+
+  const { data: stillThere } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const leaverGone = !(stillThere?.users ?? []).some((u) => u.id === ids.leaver);
+  ok(leaverGone, "...and the account is genuinely gone, not merely reported deleted");
+
+  /*
+   * ❗ Every assertion below is gated on `leaverGone`.
+   *
+   * Without that gate they all pass when the deletion FAILS, because nothing
+   * was deleted and so nothing changed -- a suite reporting "attribution
+   * survives" about a row no cascade ever touched. Measured: against the
+   * unfixed schema the section read 15 ok and 2 FAIL, and the fifteen were
+   * meaningless. This repository has shipped that mistake three times
+   * (docs/18-local-validation.md); gating is the cheap fix.
+   */
+
+  const after = await db
+    .from("profile_photos")
+    .select("id, moderation_state, moderated_at, moderated_by, rejection_reason")
+    .in("id", leaverReviewed.map((r) => r.id));
+
+  const byId = new Map((after.data ?? []).map((r) => [r.id, r]));
+  const beforeById = new Map((before.data ?? []).map((r) => [r.id, r]));
+
+  ok(
+    leaverGone && (after.data ?? []).length === 3,
+    "all three reviewed photographs survive the moderator's deletion",
+    `${(after.data ?? []).length} rows`,
+  );
+  ok(
+    leaverGone &&
+      [...byId.values()].every(
+        (r) => r.moderation_state === beforeById.get(r.id)?.moderation_state,
+      ),
+    "moderation state is unchanged -- nothing was republished or re-hidden",
+  );
+  ok(
+    leaverGone &&
+      [...byId.values()].every(
+        (r) => r.moderated_at === beforeById.get(r.id)?.moderated_at,
+      ),
+    "moderation timestamps are unchanged",
+  );
+  ok(
+    leaverGone && [...byId.values()].every((r) => r.moderated_by === ids.leaver),
+    "❗ attribution SURVIVES: moderated_by still names the deleted moderator",
+    JSON.stringify([...byId.values()].map((r) => r.moderated_by)).slice(0, 80),
+  );
+  ok(
+    leaverGone &&
+      [...byId.values()].every(
+        (r) => r.rejection_reason === beforeById.get(r.id)?.rejection_reason,
+      ),
+    "...and the rejection reason is unchanged too",
+  );
+
+  if (bystanderBefore) {
+    const bystanderAfter = await db
+      .from("profile_photos")
+      .select("id, moderation_state, moderated_by")
+      .eq("id", bystanderBefore.id)
+      .maybeSingle();
+    ok(
+      leaverGone &&
+        bystanderAfter.data?.moderation_state === bystanderBefore.moderation_state &&
+        bystanderAfter.data?.moderated_by === bystanderBefore.moderated_by,
+      "a photograph the leaver never touched is completely unaffected",
+    );
+  }
+
+  // The decisions still mean what they meant: visibility must not have moved.
+  const leaverApprovedRow = leaverReviewed.find((r) => r.verdict === "approve");
+  const leaverRejectedRow = leaverReviewed.find((r) => r.verdict === "reject");
+
+  ok(
+    leaverGone && (await downloadAs(tokens.other, leaverApprovedRow.path)) === 200,
+    "a photograph the departed moderator APPROVED is still visible to an eligible member",
+  );
+  ok(
+    leaverGone && (await downloadAs(tokens.subjectA, leaverRejectedRow.path)) !== 200,
+    "...and one they REJECTED is still refused to another member",
+  );
+
+  // Moderation itself must still work, with a moderator missing.
+  const afterPath = `${ids.subjectA}/${Date.now()}-post-deletion.jpg`;
+  await uploadAs(tokens.subjectA, afterPath);
+  const afterRow = await asMember(tokens.subjectA, "/rest/v1/profile_photos", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ profile_id: ids.subjectA, storage_path: afterPath, position: 30 }),
+  });
+  const afterId = Array.isArray(afterRow.body) ? afterRow.body[0]?.id : null;
+  const approveAfter = await rpc(tokens.moderator, "approve_photo", { photo_id: afterId });
+  ok(
+    leaverGone && approveAfter.status < 400,
+    "the remaining moderator can still approve, after a colleague's account was deleted",
+    `http ${approveAfter.status}`,
+  );
+
+  const rejectAfterPath = `${ids.subjectB}/${Date.now()}-post-deletion-r.jpg`;
+  await uploadAs(tokens.subjectB, rejectAfterPath);
+  const rejectAfterRow = await asMember(tokens.subjectB, "/rest/v1/profile_photos", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({
+      profile_id: ids.subjectB,
+      storage_path: rejectAfterPath,
+      position: 31,
+    }),
+  });
+  const rejectAfterId = Array.isArray(rejectAfterRow.body) ? rejectAfterRow.body[0]?.id : null;
+  const rejectAfter = await rpc(tokens.moderator, "reject_photo", {
+    photo_id: rejectAfterId,
+    reason: "explicit",
+  });
+  ok(
+    leaverGone && rejectAfter.status < 400,
+    "...and can still reject",
+    `http ${rejectAfter.status}`,
+  );
+
+  /*
+   * And removing the foreign key must not have opened the columns up. The guard
+   * trigger and the column privileges are the controls; neither was touched,
+   * and both are re-asserted here against the deleted moderator's id -- the
+   * most tempting value to forge, because it now belongs to nobody.
+   *
+   * ❗ The target is a freshly uploaded PENDING photograph, not an approved
+   * one, and that detail is load-bearing. An earlier version forged
+   * `moderation_state: "approved"` onto a row the probe had already approved.
+   * The guard only raises when the value is `distinct from` the old one, so
+   * that was a no-op the guard correctly permits -- the assertion was passing
+   * purely because the column privileges refused it, and would have kept
+   * passing with the guard gone. The mutation check found it by granting the
+   * columns and watching this assertion fail. A pending row makes the forged
+   * state a real change, so the guard is what refuses it.
+   */
+  const forgePath = `${ids.subjectA}/${Date.now()}-forge.jpg`;
+  await uploadAs(tokens.subjectA, forgePath);
+  const forgeRow = await asMember(tokens.subjectA, "/rest/v1/profile_photos", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({
+      profile_id: ids.subjectA,
+      storage_path: forgePath,
+      position: 32,
+    }),
+  });
+  const forgeId = Array.isArray(forgeRow.body) ? forgeRow.body[0]?.id : null;
+  ok(
+    Array.isArray(forgeRow.body) && forgeRow.body[0]?.moderation_state === "pending",
+    "a fresh photograph for the forgery attempts is pending",
+    JSON.stringify(forgeRow.body?.[0]?.moderation_state),
+  );
+
+  const forge = await asMember(
+    tokens.subjectA,
+    `/rest/v1/profile_photos?id=eq.${forgeId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ moderated_by: ids.leaver }),
+    },
+  );
+  ok(
+    forge.status >= 400,
+    "❗ a member still cannot write moderated_by, not even the departed moderator's id",
+    `http ${forge.status}`,
+  );
+
+  const forgeState = await asMember(
+    tokens.subjectA,
+    `/rest/v1/profile_photos?id=eq.${forgeId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ moderation_state: "approved" }),
+    },
+  );
+  ok(
+    forgeState.status >= 400,
+    "...nor moderation_state, on a pending photograph of their own",
+    `http ${forgeState.status}`,
+  );
+
+  // And the row really is still pending afterwards, whatever the status said.
+  const forgeAfter = await db
+    .from("profile_photos")
+    .select("moderation_state, moderated_by")
+    .eq("id", forgeId)
+    .maybeSingle();
+  ok(
+    forgeAfter.data?.moderation_state === "pending" && forgeAfter.data?.moderated_by === null,
+    "...and the photograph is still pending, with no attribution",
+    JSON.stringify(forgeAfter.data),
+  );
+
+  // A member's own deletion must still take their photographs with them. This
+  // is the other direction of the same cascade, and it was never broken --
+  // asserted so that a future change to the FK cannot break it unnoticed.
+  const leavingMemberPhotos = await db
+    .from("profile_photos")
+    .select("id")
+    .eq("profile_id", ids.demoB);
+  const demoBPhotoCount = (leavingMemberPhotos.data ?? []).length;
+  const { error: memberDeleteError } = await db.auth.admin.deleteUser(ids.demoB);
+  ok(
+    !memberDeleteError,
+    "an ordinary member can still delete their own account",
+    memberDeleteError ? memberDeleteError.message : "",
+  );
+  const demoBAfter = await db.from("profile_photos").select("id").eq("profile_id", ids.demoB);
+  ok(
+    (demoBAfter.data ?? []).length === 0,
+    "...and their photographs leave with it",
+    `had ${demoBPhotoCount}, now ${(demoBAfter.data ?? []).length}`,
+  );
+
+
+  // -------------------------------------------------------------------------
+  // Fixtures out, so the next probe on this stack sees the counts it expects.
+  await teardown();
 
   // -------------------------------------------------------------------------
   console.log(

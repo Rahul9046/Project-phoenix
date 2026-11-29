@@ -119,11 +119,42 @@ function scalar(sql) {
 // ---------------------------------------------------------------------------
 
 const FUNCTIONS = ["member_profile", "discover_members", "interests_received_count"];
+
+/*
+ * ❗ The photograph policy is found, not named.
+ *
+ * `20261127100100_content_moderation.sql` drops the policy this file used to
+ * hardcode and creates its own, called "Members read approved photos of people
+ * they may see". So on the moderation shape the hardcoded name matched nothing
+ * and this check died at the snapshot with "Could not snapshot policy ... on
+ * storage.objects" -- a suite that cannot run on the shape the rollout
+ * produces. `block-privacy-mutation-check.mjs` already resolves it this way;
+ * this is the same fix.
+ */
+const PHOTO_POLICY = (() => {
+  const count = scalar(
+    `select count(*)::text from pg_policy
+      where polrelid = 'storage.objects'::regclass and polcmd = 'r';`,
+  );
+  if (count !== "1") {
+    die(
+      `Expected exactly one SELECT policy on storage.objects, found ${count}.`,
+      "Two permissive policies OR together, which is its own defect. Fix that first.",
+    );
+  }
+  const name = scalar(
+    `select polname from pg_policy
+      where polrelid = 'storage.objects'::regclass and polcmd = 'r' limit 1;`,
+  );
+  if (!name) die("No SELECT policy found on storage.objects.");
+  return name;
+})();
+
 const POLICIES = [
   ["Members read messages in their connections", "public.messages"],
   ["Members read their own connections", "public.connections"],
   ["Members read their own decisions", "public.member_interests"],
-  ["Members read photos of people they may see", "storage.objects"],
+  [PHOTO_POLICY, "storage.objects"],
 ];
 const TRIGGERS = [
   ["profiles_guard_account_kind", "public.profiles"],
@@ -266,8 +297,8 @@ const MUTATIONS = [
     name: "storage policy, back to any-member-unless-blocked",
     why: "a path was enough to fetch anybody's photograph bytes",
     sql: `
-      drop policy if exists "Members read photos of people they may see" on storage.objects;
-      create policy "Members read photos of people they may see"
+      drop policy if exists ${JSON.stringify(PHOTO_POLICY)} on storage.objects;
+      create policy ${JSON.stringify(PHOTO_POLICY)}
         on storage.objects for select to authenticated
         using (
           bucket_id = 'profile-photos'
