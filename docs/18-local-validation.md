@@ -21,6 +21,9 @@ Three things, none of which any other check can do.
 | `npm run moderation:local` | The photograph queue and text screening, as a real member |
 | `npm run demonstration:local` | That a demonstration account and a real member cannot reach each other — including through a history that existed before the conversion |
 | `npm run demonstration:local:mutations` | That each of those controls **fails when its rule is removed** |
+| `npm run demonstration:local:concurrency` | That a member's interest, connection, revival or message **parked on the conversion's row lock** cannot commit across the boundary when it unblocks |
+| `npm run conversion:local` | That the production conversion runbook **aborts itself** when any precondition differs |
+| `npm run containment:local` | What suspension, a stage demotion, a block and rotated photo paths each actually close — the fallback if isolation itself fails |
 | `npm run security:invariants` | Structure only — reads the migrations, executes nothing |
 
 The last one needs nothing at all and is the weakest. A policy that reads

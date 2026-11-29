@@ -72,9 +72,9 @@ to an account that has a history.
 | Discovery | `discover_members` compares `account_kind`, before `LIMIT`, so paging stays correct |
 | A profile by id | `member_profile` calls `accounts_may_meet` |
 | Expressing interest | `express_interest` checks before it writes anything |
-| `member_interests` writes | `member_interests_guard_kind` trigger |
-| `connections` writes | `connections_guard_kind` trigger, INSERT **and** UPDATE |
-| `messages` writes | `messages_guard_kind` trigger |
+| `member_interests` writes | `member_interests_guard_kind` trigger, via `accounts_may_meet_now` |
+| `connections` writes | `connections_guard_kind` trigger, INSERT **and** UPDATE, same |
+| `messages` writes | `messages_guard_kind` trigger, same |
 | Reading a conversation | `messages` SELECT policy requires `may_meet` on the other party |
 | The connection row | `connections` SELECT policy, same |
 | Outgoing interests | `member_interests` SELECT policy, same |
@@ -104,6 +104,42 @@ migration records the same trap costing the same mistake.
 What granting it gives away: for an id the caller already holds, whether that
 account is of the caller's own kind. No profile content, and the alternative is
 not a safer boundary but a broken product.
+
+### `accounts_may_meet_now`, and why the three write guards do not share the read path
+
+The read surfaces answer through `accounts_may_meet` / `may_meet`, which are
+`stable`. The three BEFORE triggers answer through
+`accounts_may_meet_now`, which is `volatile` and takes `for key share` on both
+profile rows. That split is not tidiness. It was a defect, found by running two
+concurrent sessions rather than by reading the migration:
+
+1. The conversion holds `select … for update` on the five profile rows.
+2. A member calls `express_interest` on one of them. The insert into
+   `member_interests` needs the foreign key's KEY SHARE lock on those same
+   rows, and KEY SHARE conflicts with FOR UPDATE, so the call **blocks**.
+3. The conversion commits. The member unblocks and the insert proceeds.
+4. The guard re-checked and **passed**, and a cross-kind interest row committed.
+
+The guard is volatile plpgsql, but `public.accounts_may_meet(new.from_id,
+new.to_id)` has no FROM clause, so plpgsql evaluates it as a *simple
+expression* against the snapshot already active for the statement — taken
+before the statement waited. A lock defers a write; it does nothing to refresh
+what the write then sees. A locking read is the fix, because it follows the
+row's update chain and returns the version the committed conversion left
+behind.
+
+Measured, not supposed: with the lock removed from `accounts_may_meet_now` but
+its fresh read kept, the leak comes back. The lock is the load-bearing part.
+
+❗ **This makes the conversion procedure's `select … for update` load-bearing.**
+A conversion run as a bare `update public.profiles set account_kind = …` takes
+only FOR NO KEY UPDATE, which does **not** conflict with KEY SHARE, so the
+guards would never wait and the race would be open again. Convert with the
+transaction below, or not at all.
+
+`npm run demonstration:local:concurrency` is the proof. It parks a member's
+interest, reciprocal interest, connection revival and message on the
+conversion's lock in turn, and asserts on what commits.
 
 ---
 
@@ -192,3 +228,99 @@ comparison in its `discover_members`, the `accounts_may_meet` call in its
 `member_profile`, and `may_meet` in its storage policy — because it legitimately
 re-declares all three and would otherwise undo them when it lands. The isolation
 probe passes on **both** schema shapes, which is how that is checked.
+
+---
+
+## Converting an account
+
+Membership of the demonstration population is a service-role act. There is no
+RPC, no admin screen and no flag: it is one transaction, run by hand, and the
+transaction checks its own preconditions and aborts itself rather than trusting
+whoever is reading the output.
+
+`scripts/sql/convert-demonstration-accounts.sql` is that transaction. What it
+refuses, each proven by breaking it:
+
+| Precondition | What happens if it differs |
+| --- | --- |
+| The reserved `@seed.eraya.invalid` domain names exactly 5 accounts | aborts, naming the count it found |
+| Those 5 are exactly the ids recorded in the Stage 5B.3A inventory | aborts, printing both sets |
+| All 5 are still `account_kind = 'member'` | aborts rather than completing a partial re-run |
+| The UPDATE changes exactly 5 rows | aborts |
+| Afterwards, exactly those 5 profiles are demonstration accounts | aborts |
+| No count of interests, connections, messages, photographs, payments, subscriptions or profiles moved | aborts, printing the pair that moved |
+
+Every failure is a `raise exception`, so the `commit;` on the last line of the
+file performs a ROLLBACK. **Nothing depends on an operator noticing a row
+count.** Running the file twice in a row aborts the second time rather than
+quietly doing nothing.
+
+It also sets `lock_timeout = '5s'`: if the five rows cannot be taken promptly
+the transaction gives up instead of queueing real members behind it.
+
+The id list inside the file is the independent cross-check, not the selector.
+Provenance selects; the list confirms the provenance query found the accounts
+that were actually reviewed. Either alone is weaker than both.
+
+---
+
+## ❗ If the boundary has to be shut off in a hurry
+
+**Do not revert `account_kind` to `'member'`.** It is the only action that hands
+five fabricated profiles back to the whole real population, and it is therefore
+the last thing to reach for rather than the first. Reverting is a deliberate
+decision to abandon the isolation, not a recovery step.
+
+What the already-shipped controls actually close, measured by
+`npm run containment:local` with the account left as `'member'` — that is, in
+the case where the isolation itself is what failed:
+
+| Layer | Discovery | Profile | Photo list | Photo bytes | Interest | Connection | Message |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| nothing | open | open | open | open | open | open | open |
+| `suspended_at` | **closed** | open | open | open | **closed** | **closed** | **closed** |
+| + stage demotion | closed | **closed** | **closed** | open | closed | closed | closed |
+| + a block from the account | closed | closed | closed | **still open** | closed | closed | closed |
+| + rotated photo paths | closed | closed | closed | **closed** | closed | closed | closed |
+
+Three things in that table are worth knowing before an incident rather than
+during one:
+
+- **Suspension is not containment.** `discover_members` filters on
+  `suspended_at`; `member_profile` does not, and neither does the storage
+  policy. A suspended account's profile opens by id and every photograph is
+  still fetchable.
+- **Demoting `onboarding_stage` is what closes the profile**, and with it
+  `member_photos`, `interests_received` and `my_conversations`, which all reach
+  a profile through `member_profile`.
+- **Blocking does nothing for photographs.** The storage policy does check
+  `member_blocks` in both directions, but the subquery runs as the *calling
+  member* and `member_blocks` RLS is `auth.uid() = blocker_id` — so a row
+  saying this account blocked that member is invisible to that member, and the
+  check is vacuous. The bytes are closed by *rotating the object names* and
+  updating `profile_photos.storage_path` to match: not a deletion, reversible
+  by moving them back, and it invalidates a path somebody recorded earlier.
+
+So the containment procedure, in order, keeping `account_kind` as it is:
+
+```sql
+begin;
+-- 1. Out of discovery, and no new interest, connection or message.
+update public.profiles
+   set suspended_at = now(), suspension_reason = 'contained pending investigation'
+ where id in (select u.id from auth.users u
+               where u.email like '%@seed.eraya.invalid');
+-- 2. Out of member_profile, and so out of every list that reaches through it.
+update public.profiles
+   set onboarding_stage = 'onboarding_started'
+ where id in (select u.id from auth.users u
+               where u.email like '%@seed.eraya.invalid');
+commit;
+```
+
+Then rotate the photograph paths if the bytes matter — move each object to a
+fresh name in the same folder and update `storage_path` in the same breath.
+
+Lifting all of it restores the accounts exactly: no row is deleted at any
+layer, which `containment:local` asserts by putting everything back and
+re-measuring.
