@@ -280,8 +280,8 @@ the case where the isolation itself is what failed:
 | nothing | open | open | open | open | open | open | open |
 | `suspended_at` | **closed** | open | open | open | **closed** | **closed** | **closed** |
 | + stage demotion | closed | **closed** | **closed** | open | closed | closed | closed |
-| + a block from the account | closed | closed | closed | **still open** | closed | closed | closed |
-| + rotated photo paths | closed | closed | closed | **closed** | closed | closed | closed |
+| + a block from the account | closed | closed | closed | **closed** | closed | closed | closed |
+| + rotated photo paths | closed | closed | closed | closed | closed | closed | closed |
 
 Three things in that table are worth knowing before an incident rather than
 during one:
@@ -293,13 +293,23 @@ during one:
 - **Demoting `onboarding_stage` is what closes the profile**, and with it
   `member_photos`, `interests_received` and `my_conversations`, which all reach
   a profile through `member_profile`.
-- **Blocking does nothing for photographs.** The storage policy does check
-  `member_blocks` in both directions, but the subquery runs as the *calling
-  member* and `member_blocks` RLS is `auth.uid() = blocker_id` — so a row
-  saying this account blocked that member is invisible to that member, and the
-  check is vacuous. The bytes are closed by *rotating the object names* and
-  updating `profile_photos.storage_path` to match: not a deletion, reversible
-  by moving them back, and it invalidates a path somebody recorded earlier.
+- **Blocking closes the photograph bytes — but only since
+  `20261126120100_photograph_block_enforcement.sql`.** ❗ Until that migration
+  this row of the table read **"still open"**, and the reason is worth
+  remembering: the policy checked `member_blocks` in both directions with an
+  *inline subquery*, which is evaluated as the calling member, and
+  `member_blocks` RLS is `auth.uid() = blocker_id`. A row saying this account
+  blocked that member was invisible to that member, so the check was vacuous.
+  It now goes through `public.not_blocked(uuid)`, a `security definer` function
+  that can see a block row the caller does not own. See
+  `npm run blocks:local`.
+
+Rotating the object names — moving each object to a fresh name in the same
+folder and updating `profile_photos.storage_path` to match — is therefore no
+longer *required* to close the bytes. It is kept as the belt to that braces,
+because it is the one layer that depends on no block row and no policy being
+correct, which is worth having when the policy is what is in doubt. Not a
+deletion, and reversible by moving them back.
 
 So the containment procedure, in order, keeping `account_kind` as it is:
 

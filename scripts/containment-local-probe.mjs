@@ -351,13 +351,19 @@ async function main() {
   note("❗ The bytes are still reachable by anybody who already holds the path,");
   note("   and the path is `<profile id>/seed-N.jpg` -- guessable from an id.");
 
-  section("3. ...plus a block from the seed against everybody  [DOES NOT WORK]");
+  section("3. ...plus a block from the seed against everybody  [works since 20261126120100]");
   //
-  // The obvious third layer, and it is a dead end. The storage policy does
-  // check `member_blocks` in both directions -- but the subquery is evaluated
-  // as the CALLING MEMBER, and `member_blocks` RLS is `auth.uid() = blocker_id`.
-  // A row saying the seed blocked this member is invisible to this member, so
-  // `not exists (...)` is trivially true and the photograph is served.
+  // ❗ THIS LAYER USED TO BE A DEAD END, and the correction is worth keeping in
+  // view. The storage policy always checked `member_blocks` in both
+  // directions -- but with an inline subquery, evaluated as the CALLING MEMBER,
+  // and `member_blocks` RLS is `auth.uid() = blocker_id`. A row saying the seed
+  // blocked this member was invisible to that member, so `not exists (...)` was
+  // trivially true and the photograph was served anyway.
+  //
+  // `20261126120100_photograph_block_enforcement.sql` replaced that subquery
+  // with `public.not_blocked(uuid)`, a `security definer` function that can see
+  // a block row the caller does not own. Blocking is therefore a real
+  // containment layer now, and this section asserts the new behaviour.
   {
     const { data: everyone } = await db
       .from("profiles")
@@ -372,18 +378,20 @@ async function main() {
     note(`${rows.length} block row(s) inserted, one per onboarded account`);
   }
   const blocked = await measure();
-  report("suspended + demoted + blocked", blocked, ["photoSign", "photoBytes"]);
-  note("❗ MEASURED NEGATIVE RESULT: the photograph is still served.");
-  note("   `member_blocks` RLS is `auth.uid() = blocker_id`, and the storage");
-  note("   policy's block check runs as the member -- so a block made BY the");
-  note("   seed is invisible to them and the check is vacuous. Blocks are not a");
-  note("   containment tool. (The same gap means a real member who blocks");
-  note("   somebody does not stop them fetching photographs by a known path:");
-  note("   reported, deliberately not fixed here -- it is pre-existing and");
-  note("   unrelated to demonstration isolation.)");
+  report("suspended + demoted + blocked", blocked, []);
+  note("every surface closed, including the photograph bytes.");
+  note("Before 20261126120100 the last two lines read OPEN, and that was the");
+  note("photograph-privacy defect: a block made BY an account did not withhold");
+  note("its photographs from the account it had blocked.");
   await db.from("member_blocks").delete().eq("blocker_id", ids.seed);
 
-  section("4. ...plus rotating the photograph paths  [this is the layer that works]");
+  section("4. ...or rotating the photograph paths instead  [no longer required]");
+  //
+  // Kept, but demoted. Layer 3 now closes the bytes on its own, so this is no
+  // longer the only thing that does -- it is the belt to that braces, and it
+  // remains the one layer that works WITHOUT depending on a block row or on any
+  // policy being correct, which is worth having if the policy is what is in
+  // doubt.
   //
   // Not a deletion: each object is MOVED to a fresh name inside the same folder
   // and `profile_photos.storage_path` is updated to match, so the account's own

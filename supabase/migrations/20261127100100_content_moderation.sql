@@ -347,16 +347,20 @@ create policy "Members read approved photos of people they may see"
         -- restated or landing moderation would re-open the photograph bytes to
         -- the other population.
         and public.may_meet(((storage.foldername(name))[1])::uuid)
-        and not exists (
-          select 1 from public.member_blocks b
-          where (
-            b.blocker_id = (select auth.uid())
-            and b.blocked_id::text = (storage.foldername(name))[1]
-          ) or (
-            b.blocked_id = (select auth.uid())
-            and b.blocker_id::text = (storage.foldername(name))[1]
-          )
-        )
+        -- ⬇ From 20261126120100_photograph_block_enforcement.sql, restated here
+        -- for exactly the same reason as the line above: this migration
+        -- replaces that policy, so a block check left out of this body would be
+        -- silently undone the moment moderation lands.
+        --
+        -- ❗ It must be `public.not_blocked(...)` and NOT the inline
+        -- `not exists (select 1 from public.member_blocks ...)` this clause used
+        -- to carry. A policy predicate is evaluated as the CALLING MEMBER, and
+        -- `member_blocks` RLS is `(select auth.uid()) = blocker_id` -- so an
+        -- inline subquery cannot see a block somebody else created, and the
+        -- "did this person block me?" half is dead code. That was the defect:
+        -- the blocked party could still fetch the blocker's photographs through
+        -- a path they already held.
+        and public.not_blocked(((storage.foldername(name))[1])::uuid)
       )
     )
   );
