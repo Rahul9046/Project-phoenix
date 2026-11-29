@@ -1371,6 +1371,7 @@ export type Database = {
         Returns: number
       }
       may_meet: { Args: { other: string }; Returns: boolean }
+      not_blocked: { Args: { other: string }; Returns: boolean }
       payments_live_enabled: { Args: never; Returns: boolean }
       phone_is_verified: {
         Args: { verified_at: string; verified_via: string }

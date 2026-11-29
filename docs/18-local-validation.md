@@ -24,6 +24,8 @@ Three things, none of which any other check can do.
 | `npm run demonstration:local:concurrency` | That a member's interest, connection, revival or message **parked on the conversion's row lock** cannot commit across the boundary when it unblocks |
 | `npm run conversion:local` | That the production conversion runbook **aborts itself** when any precondition differs |
 | `npm run containment:local` | What suspension, a stage demotion, a block and rotated photo paths each actually close — the fallback if isolation itself fails |
+| `npm run blocks:local` | That blocking somebody withholds your photographs **from them**, through the real Storage API — the direction an inline policy subquery could not see |
+| `npm run blocks:local:mutations` | That each part of that enforcement **fails when its rule is removed** |
 | `npm run security:invariants` | Structure only — reads the migrations, executes nothing |
 
 The last one needs nothing at all and is the weakest. A policy that reads
