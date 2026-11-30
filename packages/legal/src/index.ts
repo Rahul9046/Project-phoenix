@@ -33,10 +33,10 @@ export { privacyPolicy, termsOfService, communityGuidelines };
  * asks is "which wording was in front of them at the time". Bump it when the
  * substance changes -- not for a typo.
  */
-export const LEGAL_VERSION = "2026-09-16";
+export const LEGAL_VERSION = "2026-11-30";
 
 /** Shown on each document, and the date the current wording took effect. */
-export const LEGAL_EFFECTIVE_DATE = "16 September 2026";
+export const LEGAL_EFFECTIVE_DATE = "30 November 2026";
 
 /**
  * Who operates Eraya.

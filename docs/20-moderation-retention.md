@@ -1,12 +1,12 @@
 # Moderation attribution, and what survives an account deletion
 
 Why `profile_photos.moderated_by` keeps a uuid after the moderator's account is
-gone, what that uuid is, and the one place the Privacy Policy does not yet say
-so.
+gone, what that uuid is, and how the Privacy Policy came to say so.
 
-Written for Stage 5B.3B.2, along with the removal of the foreign key on that column.
-Nothing here is live: `20261127100100_content_moderation.sql` is unapplied and
-content moderation has never been switched on.
+Written for Stage 5B.3B.2, along with the removal of the foreign key on that
+column. The schema half is still not live: `20261127100100_content_moderation.sql`
+is unapplied and content moderation has never been switched on. The disclosure
+half **is** live as of 2026-11-30 — see "The correction, as applied" below.
 
 ---
 
@@ -66,7 +66,7 @@ any regulatory sense, or outside the scope of a deletion request. It is retained
 because the safety record needs it, not because it has stopped being about
 somebody.
 
-## ❗ The gap in the Privacy Policy
+## The gap in the Privacy Policy — CLOSED
 
 `packages/legal/src/privacy.ts`, section `deletion`, promises:
 
@@ -80,11 +80,11 @@ and then lists four things that survive it. One is about safety reports:
 > deleted — the category, what was written, when, and the account identifiers
 > of both people.
 
-**Moderation decisions are not safety reports, and are not covered by that
+**Moderation decisions are not safety reports, and were not covered by that
 bullet or any other.** A report is something a member files; a photograph
-decision is something a moderator makes. Nothing in the policy currently tells
-anybody that reviewing a photograph leaves an identifier behind which outlives
-their account.
+decision is something a moderator makes. Until 2026-11-30 nothing in the policy
+told anybody that reviewing a photograph leaves an identifier behind which
+outlives their account.
 
 This is not academic. The only moderator configured in production today
 (`ops_config.moderation_admins`) is an **ordinary onboarded member account** —
@@ -92,23 +92,70 @@ This is not academic. The only moderator configured in production today
 the deletion promise in the policy applies to that person in full, and a
 moderator who is also a member is the normal case rather than an edge one.
 
-### Proposed correction — not applied
+### The correction, as applied
 
-The smallest change that closes it is one more bullet in the existing
-`deletion` list, beside the reports bullet. **Suggested wording, for the owner
-to accept, reword or reject:**
+Closed on **2026-11-30** by one more bullet in the existing `deletion` list,
+directly beside the reports bullet. The owner supplied the wording; it is in
+`packages/legal/src/privacy.ts`, section `deletion`, and reads:
 
-> If you reviewed photographs as a moderator, the record of each decision is
-> kept after your account is deleted — what was decided, when, why a refusal
-> was a refusal, and an identifier for the account that decided it. Your
-> profile, photographs and messages are not kept with it. We keep these for the
-> same reason we keep safety reports: a decision about whether something was
-> allowed has to remain checkable and correctable afterwards.
+> Moderation records, including moderation decisions, reasons where recorded,
+> timestamps and the account identifiers of moderators who made those
+> decisions, may be retained after account deletion where necessary to maintain
+> safety, accountability and the integrity of our moderation process
 
-Deliberately **not** written into `packages/legal/src/privacy.ts` by this
-change. Member-facing legal copy is the owner's to approve, and a policy edit
-made quietly alongside a schema change is the wrong way for a disclosure to
-reach anybody.
+It is stored without a trailing full stop, which is the house style every one of
+the other thirty-six list items in that file follows. Nothing else about the
+sentence was altered.
+
+Both clients pick it up with no code change: the documents are structured data
+in `packages/legal`, rendered by the website's `LegalDocumentView` and the
+app's `LegalDocumentScreen`, so the bullet appears on `/privacy` and in
+Account → Privacy from the same source.
+
+**`LEGAL_VERSION` moved `2026-09-16` → `2026-11-30`, and
+`LEGAL_EFFECTIVE_DATE` `16 September 2026` → `30 November 2026`.** That is
+the versioning mechanism this repository already has, and the bump is correct
+under its own rule — the substance changed, this is not a typo.
+
+### ❗ What the version bump does NOT do
+
+It does not ask anybody to accept anything again, and it is important not to
+read it as though it had.
+
+`profiles.legal_version_accepted` is written **once**, when onboarding
+completes, by `apps/web/src/features/auth/actions.ts` and
+`apps/mobile/src/features/onboarding/data.ts`. Nothing anywhere compares a
+stored value against the current `LEGAL_VERSION`; there is no re-acceptance
+gate, no interstitial, and no screen that can be shown to a member who already
+finished onboarding. Measured in production on 2026-11-30: **76 accounts hold
+`2026-09-16` and 19 hold null** (the null ones never finished onboarding), and
+all 76 will keep `2026-09-16` for ever. Only accounts completing onboarding
+after this deploys will record `2026-11-30`.
+
+So the practical position is:
+
+| | |
+| --- | --- |
+| New members | see the new wording before signing up, and record `2026-11-30` |
+| Existing members | see the new wording whenever they open the policy, and keep the version string they actually accepted |
+| Renewed acceptance | **not implemented, and not implementable without new code** |
+
+Whether renewed acceptance is *required* is a judgement about one disclosure
+that this document will not pretend to settle. Two facts bear on it. The
+policy's own `changes` section already commits to *"update the date on this
+page and, where the change is significant, tell members directly"* — the date is
+now updated, and the direct telling is a decision the owner has to make and an
+action nobody has taken. And the disclosure's subject matter reaches a member
+only if that member **moderates photographs**, which today is one person: the
+sole entry in `ops_config.moderation_admins` is the operator's own address,
+confirmed in production on 2026-11-30 as an `account_kind = 'member'`,
+onboarding-completed account that last signed in on 2026-10-31.
+
+❗ That narrowness is a reason the disclosure was cheap to make, **not** a reason
+to skip the notice. The moment a second moderator is added to that row — and
+the row is the whole access-control mechanism, so adding one is a single
+`update` — an ordinary member becomes somebody the bullet is about, and they
+should have met it before they agreed to help rather than afterwards.
 
 ### What the wording deliberately avoids
 
@@ -127,7 +174,7 @@ reach anybody.
 | | |
 | --- | --- |
 | Removing the foreign key | done, in `20261127100100` (unapplied) |
-| The policy bullet | **proposed only**, above |
+| The policy bullet | **applied 2026-11-30**, wording above, with `LEGAL_VERSION` bumped |
 | Prerequisite for activating content moderation | **the policy bullet** |
 
 The migration can be applied without the policy change, because an unapplied
