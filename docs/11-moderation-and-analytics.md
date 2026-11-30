@@ -238,6 +238,74 @@ Only the service role may set it: `update (account_kind)` is revoked from
 `authenticated` and a trigger refuses it when `auth.uid()` is not null. Applying
 the migration changes nothing, because every existing row defaults to `member`.
 
+### Switching content moderation on
+
+`20261127100100_content_moderation.sql` is written, reviewed and **unapplied**.
+Everything below is what stands between it and being live. Nothing here is a
+code change; the code is done.
+
+**The two addresses the moderator needs**
+
+| | |
+| --- | --- |
+| Photograph queue | **https://eraya.app/admin/photos** |
+| Report queue | **https://eraya.app/admin/reports** |
+
+Neither is linked from anywhere, both carry `robots: { index: false }`, and
+`requireModerator()` answers a 404 rather than a 403 — so they are reached by
+typing the address, and they do not confirm their own existence to anyone else.
+Images in the photograph queue load through five-minute signed URLs from a
+private bucket, so a URL copied out of the page is useless by the time it
+arrives anywhere.
+
+**Checklist, in order**
+
+1. **Apply the migration, and only it.** `supabase db push --linked` refuses
+   while `20261125110100_payment_mode_and_commercial_gate.sql` is present and
+   unapplied, because that file sorts *before* the newest remote migration —
+   which is the deferred payment work failing closed, and is the behaviour you
+   want. To apply the moderation migration alone: move the payment file out of
+   `supabase/migrations/`, run `--dry-run` and confirm it names
+   `20261127100100` and nothing else, push, then **put the file back**. Never
+   reach for `--include-all`, and never `migration repair`. See
+   `docs/18-local-validation.md`.
+2. **Take a dump first.** There is no PITR and no backup on this plan, so
+   `supabase db dump --linked` is the only way back. The migration adds columns
+   and types; it does not drop anything, but a dump costs nothing and is the
+   difference between a mistake and an incident.
+3. **Expect the existing photographs to stay visible.** All of them become
+   `grandfathered` in the same statement that adds the column — visible, and
+   never claimed to have been reviewed. **57 rows across 39 profiles** as of
+   2026-11-30 (43 belonging to real members, 14 to demonstration accounts). The
+   *pending* queue starts empty; the "Not yet reviewed" view is the
+   grandfathered backlog, and it has no deadline attached to it.
+4. **Know what changes for members the moment it lands.** Every photograph
+   uploaded *after* this point is `pending` — invisible to everybody but its
+   owner and a moderator — until a human approves it. There is nothing that
+   tells a moderator a photograph is waiting: no email, no push, no alert. The
+   queue is only as fast as somebody opening that page.
+5. **Staff it before you need it.** `ops_config.moderation_admins` holds one
+   address today. Adding a second is one `update` (see "Who can moderate"
+   above) — and anyone added becomes a person the Privacy Policy's moderation
+   retention bullet is about, so show it to them first.
+6. **Clients are ready.** Android **v0.1.5** is published and moderation-aware:
+   it reads `my_photos()` and tells a member their photograph is waiting. The
+   website has done the same since the moderation work merged. Neither needs a
+   rebuild.
+
+**❗ The older-Android limitation, stated plainly**
+
+A member still on **v0.1.4 or earlier** uploads a photograph, sees it in their
+own grid, and is told nothing. The photograph is `pending` and invisible to
+every other member, and that build has no way to say so — it never calls
+`my_photos()`. Worse, **v0.1.4 contains no version check at all**, so it will
+never read `app-version.json` and will never offer the member the upgrade that
+would fix it. There is no force-update mechanism and deliberately none, so the
+only levers are the website (which is always current) and a direct member
+message. How many members are on which build is **not measurable**: no table
+records an app version, and `product_events.platform` distinguishes only
+`android` from `web`.
+
 ## Analytics
 
 ### The one thing to know before adding an event
