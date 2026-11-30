@@ -54,6 +54,11 @@
 
 import { admin, CORS, json, log } from "../_shared/request.ts";
 import { type DigestPorts, runDigest } from "../_shared/digest-run.ts";
+import {
+  type ReminderCandidate,
+  type ReminderPorts,
+  runModerationReminder,
+} from "../_shared/moderation-reminder.ts";
 
 /** Length-independent comparison, so a wrong secret leaks no timing signal. */
 function secretMatches(given: string, expected: string): boolean {
@@ -74,6 +79,7 @@ const SETTING_KEYS = [
   "activity_digest_sends_per_second",
   "activity_digest_provider_daily_limit",
   "activity_digest_provider_monthly_limit",
+  "moderation_reminder_enabled",
 ];
 
 Deno.serve(async (request: Request) => {
@@ -101,9 +107,41 @@ Deno.serve(async (request: Request) => {
   const siteUrl = Deno.env.get("ERAYA_SITE_URL") ?? "https://eraya.app";
   const from = Deno.env.get("ERAYA_DIGEST_FROM") ?? "Eraya <no-reply@eraya.app>";
 
+  /*
+   * Where the provider lives, so delivery can be pointed at a mock.
+   *
+   * ❗ This exists for one reason: there is no Deno on the build machine, so the
+   * ONLY way to execute this file before production sees it is to run it in the
+   * local stack's own Deno container -- and doing that against the real Resend
+   * would email real people. With this, `npm run digest:serve` points it at a
+   * local mock and the whole path is exercised end to end: secret, config,
+   * candidate query, claim, address, send, record.
+   *
+   * It defaults to Resend. An operator who never sets it cannot accidentally
+   * send somewhere else, and setting it to anything but Resend in production
+   * would stop mail going out rather than redirect it somewhere unintended --
+   * the safe direction for a variable whose purpose is testing.
+   */
+  const providerBase = Deno.env.get("RESEND_API_BASE") ?? "https://api.resend.com";
+
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
   const today = startOfDay.toISOString().slice(0, 10);
+
+  /*
+   * One claim adapter for both runs. The cap is the day's absolute ceiling
+   * across every kind, and the database refuses anything beyond it while
+   * holding a lock -- see claim_digest_slot.
+   */
+  async function claimSlot(profileId: string, kind: string, dayCeiling: number) {
+    const { data } = await db.rpc("claim_digest_slot", {
+      p_member: profileId,
+      p_kind: kind,
+      p_cap: Math.max(0, Math.floor(dayCeiling)),
+    });
+    const id = Array.isArray(data) ? data[0] : data;
+    return typeof id === "number" ? id : id ? Number(id) : null;
+  }
 
   const ports: DigestPorts = {
     async settings() {
@@ -147,13 +185,8 @@ Deno.serve(async (request: Request) => {
       return (data ?? []) as Awaited<ReturnType<DigestPorts["candidates"]>>;
     },
 
-    async claim(profileId) {
-      const { data } = await db.rpc("claim_digest_slot", {
-        p_member: profileId,
-        p_kind: "activity_digest",
-      });
-      const id = Array.isArray(data) ? data[0] : data;
-      return typeof id === "number" ? id : id ? Number(id) : null;
+    async claim(profileId, dayCeiling) {
+      return claimSlot(profileId, "activity_digest", dayCeiling);
     },
 
     /* Resolved here and nowhere else. Never selected by the candidates query,
@@ -166,7 +199,7 @@ Deno.serve(async (request: Request) => {
 
     async send({ to, subject, text, html, oneClickUrl, idempotencyKey }) {
       try {
-        const response = await fetch("https://api.resend.com/emails", {
+        const response = await fetch(`${providerBase.replace(/\/$/, "")}/emails`, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${apiKey}`,
@@ -216,14 +249,55 @@ Deno.serve(async (request: Request) => {
     log: (event, fields) => log(event, fields as Record<string, string | number | boolean | null>),
   };
 
+  /*
+   * The moderator reminder shares every port the digest uses except the
+   * candidate query, so it is a projection of the same object rather than a
+   * second set of adapters. Sharing them is the point: one Resend account, one
+   * budget, one claim mechanism.
+   */
+  const reminderPorts: ReminderPorts = {
+    settings: ports.settings,
+    usage: ports.usage,
+    authEmailsToday: ports.authEmailsToday,
+    async moderators() {
+      const { data, error } = await db.rpc("moderation_reminder_candidates");
+      if (error) throw new Error("moderators_unreadable");
+      return (data ?? []) as ReminderCandidate[];
+    },
+    claim: (profileId, kind, cap) => claimSlot(profileId, kind, cap),
+    address: ports.address,
+    send: ({ to, subject, text, html, idempotencyKey }) =>
+      ports.send({
+        to,
+        subject,
+        text,
+        html,
+        // A reminder has no unsubscribe link: it is an operational message to
+        // somebody whose access the operator controls, and the way to stop it is
+        // to switch it off or to stop being a moderator. A one-click link would
+        // be a way for a moderator to silence the queue without telling anybody.
+        unsubscribeUrl: "",
+        oneClickUrl: "",
+        idempotencyKey,
+      }),
+    finish: ({ id, status, reason, providerId }) =>
+      ports.finish({ id, status, reason, providerId }),
+    wait: ports.wait,
+    log: ports.log,
+  };
+
+  const options = { siteUrl, dryRun, providerConfigured: apiKey.length > 0, today };
+
   try {
-    const summary = await runDigest(ports, {
-      siteUrl,
-      dryRun,
-      providerConfigured: apiKey.length > 0,
-      today,
-    });
-    return json(summary);
+    /*
+     * The member digest first, deliberately. If the day's allowance is tight,
+     * the people waiting to hear that somebody chose them come before an
+     * operational nudge -- and the reminder's own budget check will then refuse
+     * rather than overspend.
+     */
+    const digest = await runDigest(ports, options);
+    const reminder = await runModerationReminder(reminderPorts, options);
+    return json({ digest, reminder });
   } catch (error) {
     log("digest_failed", { reason: error instanceof Error ? error.message : "unknown" });
     return json({ error: "digest_failed" }, 500);

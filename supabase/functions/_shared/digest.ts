@@ -36,12 +36,14 @@ export type Activity = {
   unread: number;
 };
 
-/** What this member was last told, or nulls if they have never been told. */
-export type Notified = {
-  interests: number | null;
-  matches: number | null;
-  unread: number | null;
-};
+/**
+ * How much of what is waiting arrived since the last digest went out.
+ *
+ * Not "what they were last told" -- see `decideDigest`. The database computes
+ * this with an arrival-time watermark, so a signal is fresh when somebody
+ * actually did something, not when a count happened to move.
+ */
+export type Fresh = Activity;
 
 export type DigestDecision =
   | { send: true; reason: "new-activity" }
@@ -56,42 +58,40 @@ export type DigestDecision =
  * activity produces no email" rule, and it is first because it is the common
  * case: 47 of 76 members have received no positive interest.
  *
- * Is any of it NEW? Here the obvious implementation is wrong in a way worth
- * spelling out. Comparing a fingerprint of the counts -- "have the numbers
- * changed" -- catches 3 -> 4 correctly and also catches 3 -> 2, which is the
- * number going DOWN because somebody deleted their account or withdrew. A
- * member would then be emailed about *less* news than they already ignored,
- * which is both useless and faintly insulting.
+ * Is any of it NEW? This is the half that was wrong twice, so it is worth
+ * spelling out what both wrong answers were.
  *
- * So the test is not "changed", it is "increased": at least one of the three
- * counts must be strictly higher than what this member was last told. A count
- * that falls is simply not news, and a count that holds steady is news that has
- * already been delivered once.
+ * ❌ "Have the counts changed since we last wrote to them?" catches 3 -> 4
+ * correctly and also catches 3 -> 2 -- the number going DOWN because somebody
+ * deleted their account or withdrew -- so a member gets emailed about LESS news
+ * than they already ignored.
  *
- * Nulls mean never told, and `-1` as the floor makes a first-ever count of 0
- * still fail the no-activity test above rather than reading as an increase.
+ * ❌ "Have the counts INCREASED?" fixes that and still misses the case a count
+ * cannot see. A member is told three people are interested; one of the three
+ * leaves; a fourth, different person arrives. The total is three again, so
+ * nothing has increased, and somebody genuinely waiting is never mentioned. A
+ * count has no identity, so no arithmetic on it can tell "the same three" from
+ * "two of those three and someone new".
+ *
+ * ✅ So the question is answered on ARRIVAL TIME, in SQL, against the moment
+ * the last digest actually went out: `interests_pending_since`,
+ * `new_connections_for` and `unread_conversations_since`. Whatever arrived
+ * after that watermark is fresh, whatever did not is not, and identity is never
+ * inferred from a total.
+ *
+ * This function therefore takes both: the totals, which are what the email
+ * reports, and the fresh counts, which are what it is sent for. A first-ever
+ * digest has a null watermark, so everything is fresh and the first half of
+ * this function -- is there anything at all -- is what decides it.
  */
-export function decideDigest(now: Activity, last: Notified): DigestDecision {
-  if (now.interests <= 0 && now.matches <= 0 && now.unread <= 0) {
+export function decideDigest(totals: Activity, fresh: Fresh): DigestDecision {
+  if (totals.interests <= 0 && totals.matches <= 0 && totals.unread <= 0) {
     return { send: false, reason: "no-activity" };
   }
 
-  /*
-   * ❗ `now.X > 0` as well as `now.X > last.X`, and the first half is not
-   * redundant. A stored null means "never told about this signal" -- which is
-   * the state of every delivery row written before a signal existed -- and
-   * `0 > -1` is true, so without the zero check a member would be re-notified
-   * because a count they have never had went from "unknown" to zero. Found by
-   * `digest.test.ts`, not by reading this.
-   *
-   * A signal that is zero is never news, whatever it was before.
-   */
-  const rose =
-    (now.interests > 0 && now.interests > (last.interests ?? -1)) ||
-    (now.matches > 0 && now.matches > (last.matches ?? -1)) ||
-    (now.unread > 0 && now.unread > (last.unread ?? -1));
+  const anythingFresh = fresh.interests > 0 || fresh.matches > 0 || fresh.unread > 0;
 
-  return rose
+  return anythingFresh
     ? { send: true, reason: "new-activity" }
     : { send: false, reason: "nothing-new" };
 }

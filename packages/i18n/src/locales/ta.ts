@@ -441,6 +441,18 @@ export const ta: Translations = {
      * really asking what a person looking over their shoulder would see.
      */
     notifications: {
+      /*
+       * The prompt, asked once. Two buttons and neither preselected -- a
+       * default would be a suggestion the member has to notice in order to
+       * disagree with, and the suggestion would be "yes, email me".
+       */
+      promptTitle: "ஏதாவது நடந்தால் உங்களுக்கு மின்னஞ்சல் அனுப்பலாமா?",
+      promptBody: "ஒரு நாளில் அதிகபட்சம் ஒரு மின்னஞ்சல் — ஒருவருக்கு உங்கள் மீது ஆர்வம் இருக்கும்போது, புதிய இணைப்பு உருவாகும்போது, அல்லது ஒரு செய்தி காத்திருக்கும்போது.",
+      promptAccept: "ஆம், அனுப்புங்கள்",
+      promptDecline: "வேண்டாம், நன்றி",
+      promptDismiss: "மூடு",
+      promptThanks: "நாங்கள் உங்களுக்குத் தெரிவிப்போம். வேண்டும்போது அமைப்புகளில் மாற்றிக்கொள்ளலாம்.",
+      promptDeclined: "செயல்பாடு குறித்து நாங்கள் உங்களுக்கு மின்னஞ்சல் அனுப்ப மாட்டோம். வேண்டும்போது அமைப்புகளில் மாற்றிக்கொள்ளலாம்.",
       title: "செயல்பாடு குறித்த மின்னஞ்சல்",
       lede: "ஒரு நாளில் அதிகபட்சம் ஒரு மின்னஞ்சல் — ஒருவருக்கு உங்கள் மீது ஆர்வம் இருக்கும்போது அல்லது ஒரு செய்தி காத்திருக்கும்போது.",
       note: "மின்னஞ்சலில் யார் என்பதை நாங்கள் ஒருபோதும் சொல்வதில்லை. பெயர்கள் இல்லை, புகைப்படங்கள் இல்லை, யாராவது உங்களுக்கு எழுதியதும் ஒருபோதும் இல்லை.",

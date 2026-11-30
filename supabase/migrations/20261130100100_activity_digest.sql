@@ -94,8 +94,37 @@
 -- They live in their own schemas by Supabase convention. `pg_cron` only ever
 -- works against the `postgres` database.
 
-create extension if not exists pg_cron with schema pg_catalog;
-create extension if not exists pg_net with schema extensions;
+-- ❗ NOT created here, and that is a correction rather than an omission.
+--
+-- The first version of this migration ran `create extension pg_cron` and then,
+-- forty statements later, `select 1 from cron.job`. Rehearsed against a local
+-- stack built to match production it failed:
+--
+--   ERROR: permission denied for table job (SQLSTATE 42501)
+--
+-- `cron.job` is owned by `supabase_admin`, and the grants that let `postgres`
+-- read it are applied out of band -- not inside the transaction that created
+-- the extension. Creating pg_cron outside a transaction and querying it
+-- afterwards works; doing both in one migration does not. Measured both ways.
+--
+-- So the extensions and the schedule are an ACTIVATION step, run deliberately
+-- by the owner, and documented in docs/21-activity-notifications.md. Three
+-- things improve at once:
+--
+--   this migration cannot fail on a privilege it does not need;
+--   applying it cannot create a scheduled job, inactive or otherwise, so
+--   "applying this sends nothing" stops depending on a flag being right;
+--   and enabling the schedule becomes a visible act by a person rather than a
+--   side effect of a deploy.
+--
+-- What the runbook does, in order, outside any transaction:
+--
+--   create extension if not exists pg_cron;
+--   create extension if not exists pg_net;
+--   select cron.schedule('activity-digest-daily', '30 2 * * *', $job$ ... $job$);
+--
+-- The job body is in the doc, not here, because a scheduled call that exists in
+-- two places will eventually differ in one of them.
 
 -- ---------------------------------------------------------------------------
 -- What a member has chosen
@@ -112,6 +141,32 @@ create table public.notification_settings (
    * never offered".
    */
   activity_digest boolean,
+
+  /*
+   * When this member last closed the opt-in prompt without answering it.
+   *
+   * ❗ Not the same as declining, and collapsing the two would be the product
+   * answering a consent question on somebody's behalf in the direction nobody
+   * chose. A dismissal says "stop asking me"; it leaves activity_digest null,
+   * which is the honest value -- they have expressed a preference about the
+   * prompt and none about the email.
+   */
+  digest_prompt_dismissed_at timestamptz,
+
+  /*
+   * Whether this moderator wants the pending-photograph reminder.
+   *
+   * On this table rather than a second one because it is the same question
+   * about the same person, and because notification_deliveries already keys
+   * every send by profile.
+   *
+   * ❗ Readable by the member, NOT writable by them. Being a moderator is an
+   * operational arrangement the operator makes, so enabling the reminder is a
+   * service-role act -- which also means a member cannot subscribe themselves
+   * to a queue notification by writing their own row. Null and false both mean
+   * no reminder; only an explicit true counts.
+   */
+  moderation_reminder boolean,
 
   /*
    * How an unsubscribe link works without a session.
@@ -143,6 +198,12 @@ comment on table public.notification_settings is
 comment on column public.notification_settings.activity_digest is
   'true = chose to receive; false = declined or unsubscribed, never overridable; null = never asked.';
 
+comment on column public.notification_settings.digest_prompt_dismissed_at is
+  'When the member last closed the opt-in prompt without answering. Suppresses the prompt; says nothing about the email itself.';
+
+comment on column public.notification_settings.moderation_reminder is
+  'Whether this moderator receives the pending-photograph reminder. Service-role writable only: a member cannot subscribe themselves to an operational notification.';
+
 comment on column public.notification_settings.unsubscribe_token is
   'Unguessable per-member capability allowing exactly one action without a session: set activity_digest to false.';
 
@@ -161,6 +222,14 @@ create policy "Members read their own notification settings"
   to authenticated
   using (profile_id = auth.uid());
 
+/*
+ * Kept although `authenticated` now holds no INSERT or UPDATE grant, so
+ * neither policy is reachable from a client today. They are the second layer:
+ * if a grant is ever widened -- and the comment on the grants above explains
+ * why somebody might be tempted -- these are what stops the widened grant
+ * reaching somebody else's row. A policy removed because it is currently
+ * unreachable is a policy that is missing on the day it is needed.
+ */
 create policy "Members create their own notification settings"
   on public.notification_settings for insert
   to authenticated
@@ -189,10 +258,87 @@ create policy "Members change their own notification settings"
  * them to "never asked" -- which would make an unsubscribe undo itself.
  */
 revoke all on public.notification_settings from public, anon, authenticated;
-grant select (profile_id, activity_digest, updated_at)
+grant select (profile_id, activity_digest, digest_prompt_dismissed_at, moderation_reminder, updated_at)
   on public.notification_settings to authenticated;
-grant insert (profile_id, activity_digest) on public.notification_settings to authenticated;
-grant update (activity_digest) on public.notification_settings to authenticated;
+
+/*
+ * ❗ READ ONLY for a member. Writing goes through the two functions below, and
+ * that is a correction rather than a preference.
+ *
+ * The obvious arrangement -- grant insert and update on the preference columns
+ * and let the client upsert -- does not work, and fails in a way no amount of
+ * reading would have revealed. PostgREST turns an upsert into
+ *
+ *   insert into notification_settings (profile_id, activity_digest)
+ *   values (...) on conflict (profile_id) do update set profile_id = ..., activity_digest = ...
+ *
+ * and that DO UPDATE assigns `profile_id`, which needs UPDATE privilege on
+ * `profile_id`. A member does not have it, so every attempt to save a
+ * preference answered
+ *
+ *   42501 permission denied for table notification_settings
+ *
+ * Measured against a local stack built to match production. The member could
+ * not opt in at all.
+ *
+ * Granting UPDATE on `profile_id` would fix it and is the wrong fix: it makes
+ * "move my row onto somebody else's id" a thing the grant permits and only the
+ * policy's `with check` refuses, which is one layer of defence where there
+ * were two.
+ *
+ * So the member keeps SELECT and nothing else, and the two writes they are
+ * allowed to make are named functions that take the id from the session. There
+ * is then no column a member can write directly, and no upsert to get wrong.
+ * `mark_connections_seen()` is the same shape for the same reason.
+ */
+
+create or replace function public.set_activity_digest(p_wanted boolean)
+returns void
+language sql
+volatile
+security definer
+set search_path = public
+as $$
+  insert into public.notification_settings (profile_id, activity_digest)
+  values (auth.uid(), p_wanted)
+  on conflict (profile_id) do update
+     set activity_digest = p_wanted,
+         updated_at = now();
+$$;
+
+comment on function public.set_activity_digest(boolean) is
+  'Records the caller''s own activity-digest preference, creating their settings row if it does not exist. The id comes from the session, never from a parameter.';
+
+revoke execute on function public.set_activity_digest(boolean) from public, anon;
+grant execute on function public.set_activity_digest(boolean) to authenticated;
+
+/*
+ * Closing the prompt without answering it.
+ *
+ * Deliberately cannot touch `activity_digest`. A dismissal says "stop asking
+ * me" and leaves the preference unanswered, which is the honest value -- and
+ * keeping that distinction in the function signature rather than in a caller's
+ * discipline is what makes it hold.
+ */
+create or replace function public.dismiss_digest_prompt()
+returns void
+language sql
+volatile
+security definer
+set search_path = public
+as $$
+  insert into public.notification_settings (profile_id, digest_prompt_dismissed_at)
+  values (auth.uid(), now())
+  on conflict (profile_id) do update
+     set digest_prompt_dismissed_at = now(),
+         updated_at = now();
+$$;
+
+comment on function public.dismiss_digest_prompt() is
+  'Records that the caller closed the opt-in prompt without answering. Cannot change activity_digest: a dismissal is not a decline.';
+
+revoke execute on function public.dismiss_digest_prompt() from public, anon;
+grant execute on function public.dismiss_digest_prompt() to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- What has already been sent
@@ -333,7 +479,21 @@ insert into public.ops_config (key, value) values
   -- Resend's documented request rate on the free tier is 2/second. The worker
   -- paces itself to this; a 429 is also handled, but being told off by a
   -- provider is not a control.
-  ('activity_digest_sends_per_second', '2'::jsonb)
+  ('activity_digest_sends_per_second', '2'::jsonb),
+
+  /*
+   * ❗ The moderator reminder, switched independently and also shut.
+   *
+   * A separate key from 'activity_digest_enabled' on purpose. The two
+   * notifications answer different questions -- one is a member-facing product
+   * feature awaiting a consent decision, the other is an operational reminder
+   * to the operator -- and there is no reason turning either on should turn on
+   * the other. In particular the reminder is useless until content moderation
+   * itself is live, which it is not.
+   *
+   * They share the provider budget, which is the only thing they share.
+   */
+  ('moderation_reminder_enabled', 'false'::jsonb)
 on conflict (key) do nothing;
 
 -- ---------------------------------------------------------------------------
@@ -535,6 +695,111 @@ comment on function public.new_connections_for(uuid, timestamptz) is
 revoke execute on function public.new_connections_for(uuid, timestamptz) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
+-- ❗ What is NEW, which is not the same as what the total is
+-- ---------------------------------------------------------------------------
+--
+-- The first version of this decided whether to email by comparing today's
+-- counts with the counts last reported. That is wrong, and the case that breaks
+-- it is ordinary rather than exotic:
+--
+--   A member is told three people are interested. One of those three deletes
+--   their account. A fourth, different person then expresses interest. The
+--   total is three again -- unchanged -- so a count comparison says "nothing
+--   new" and the member is never told about somebody genuinely waiting on them.
+--
+-- A count cannot see that, because a count has no identity. So the decision is
+-- made on ARRIVAL TIME instead: how much of what is waiting arrived after the
+-- last digest actually went out. The totals are still carried, because they are
+-- what the email reports; they are no longer what it is decided by.
+--
+-- This subsumes every case the comparison got right -- unchanged activity is
+-- not fresh, a falling count is not fresh, and a first-ever digest has a null
+-- watermark so everything is fresh.
+
+create or replace function public.interests_pending_since(
+  p_member uuid,
+  p_since timestamptz
+)
+returns integer
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select count(*)::integer
+  from public.member_interests i
+  join public.profiles p on p.id = i.from_id
+  where i.to_id = p_member
+    and i.kind = 'interested'
+    -- The one added term.
+    and i.created_at > coalesce(p_since, '-infinity'::timestamptz)
+    and p.onboarding_stage = 'onboarding_completed'
+    and public.accounts_may_meet(p_member, i.from_id)
+    and not exists (
+      select 1 from public.profiles me
+      where me.id = p_member and me.suspended_at is not null
+    )
+    and p.suspended_at is null
+    and not exists (
+      select 1 from public.member_interests mine
+      where mine.from_id = p_member and mine.to_id = i.from_id
+    )
+    and not exists (
+      select 1 from public.member_blocks b
+      where (b.blocker_id = p_member and b.blocked_id = i.from_id)
+         or (b.blocker_id = i.from_id and b.blocked_id = p_member)
+    );
+$$;
+
+comment on function public.interests_pending_since(uuid, timestamptz) is
+  'Pending positive interests that ARRIVED after p_since. interests_pending_for plus one term, so a replacement interest is news even when the total has not moved.';
+
+revoke execute on function public.interests_pending_since(uuid, timestamptz)
+  from public, anon, authenticated;
+
+create or replace function public.unread_conversations_since(
+  p_member uuid,
+  p_since timestamptz
+)
+returns integer
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with mine as (
+    select
+      c.id,
+      case when c.member_a = p_member then c.member_b else c.member_a end as other_id,
+      case when c.member_a = p_member then c.member_a_read_at else c.member_b_read_at end as my_read_at
+    from public.connections c
+    where p_member in (c.member_a, c.member_b)
+      and c.ended_at is null
+  ),
+  latest as (
+    select distinct on (m.connection_id)
+      m.connection_id, m.created_at, m.sender_id
+    from public.messages m
+    join mine on mine.id = m.connection_id
+    order by m.connection_id, m.created_at desc
+  )
+  select count(*)::integer
+    from mine
+    join latest on latest.connection_id = mine.id
+   where latest.sender_id <> p_member
+     and (mine.my_read_at is null or latest.created_at > mine.my_read_at)
+     -- The one added term: somebody has spoken SINCE the last digest.
+     and latest.created_at > coalesce(p_since, '-infinity'::timestamptz)
+     and public.member_profile_visible(p_member, mine.other_id);
+$$;
+
+comment on function public.unread_conversations_since(uuid, timestamptz) is
+  'Unread conversations whose newest message arrived after p_since. A conversation already unread, with nothing new said in it, is not news a second time.';
+
+revoke execute on function public.unread_conversations_since(uuid, timestamptz)
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Who could be emailed today
 -- ---------------------------------------------------------------------------
 --
@@ -561,12 +826,14 @@ returns table (
   profile_id uuid,
   ui_locale text,
   unsubscribe_token text,
+  -- What is waiting, which is what the email reports.
   interests integer,
   matches integer,
   unread integer,
-  last_interests integer,
-  last_matches integer,
-  last_unread integer
+  -- What arrived since the last digest, which is what the decision uses.
+  fresh_interests integer,
+  fresh_matches integer,
+  fresh_unread integer
 )
 language sql
 stable
@@ -615,11 +882,12 @@ as $$
     e.ui_locale,
     e.unsubscribe_token,
     public.interests_pending_for(e.id),
+    -- Matches were always decided on arrival time; the other two now are too.
     public.new_connections_for(e.id, ls.completed_at),
     public.unread_conversations_for(e.id),
-    ls.interests_notified,
-    ls.matches_notified,
-    ls.unread_notified
+    public.interests_pending_since(e.id, ls.completed_at),
+    public.new_connections_for(e.id, ls.completed_at),
+    public.unread_conversations_since(e.id, ls.completed_at)
   from eligible e
   cross join today
   left join last_sent ls on ls.profile_id = e.id
@@ -634,7 +902,7 @@ as $$
 $$;
 
 comment on function public.activity_digest_candidates(integer) is
-  'Members who may be emailed a digest today, with the counts and the counts last reported. Returns no email address, deliberately. Service role only.';
+  'Members who may be emailed a digest today: what is waiting, and how much of it arrived since their last digest. Returns no email address, deliberately. Service role only.';
 
 revoke execute on function public.activity_digest_candidates(integer)
   from public, anon, authenticated;
@@ -649,28 +917,72 @@ revoke execute on function public.activity_digest_candidates(integer)
 -- means it holds across connections, across function instances, and across a
 -- worker that was killed halfway through.
 
+/*
+ * ❗ THE CAP IS CHECKED HERE, not in the worker, and that is the whole point.
+ *
+ * Each worker reads the day's usage once, computes a budget, then sends down
+ * its list. Two workers starting within the same second BOTH read the same
+ * usage, both compute the same budget, and between them send twice it --
+ * blowing a limit whose entire job is to protect the Resend allowance sign-in
+ * email depends on. The per-member unique index does not help: those are
+ * different members, so neither claim conflicts with the other.
+ *
+ * So the budget a worker computes is advisory, and the authoritative check is
+ * this one, taken while holding an advisory lock keyed on the UTC day. A claim
+ * is a single short insert, so serialising it costs nothing measurable and
+ * makes the ceiling true across processes, across function instances, and
+ * across a worker killed halfway through.
+ *
+ * p_cap is the PROVIDER budget rather than our own per-kind cap, because that
+ * is the shared resource: member digests and moderator reminders come out of
+ * one Resend allowance, so the count below deliberately does not filter on
+ * kind.
+ */
 create or replace function public.claim_digest_slot(
   p_member uuid,
-  p_kind text default 'activity_digest'
+  p_kind text default 'activity_digest',
+  p_cap integer default null
 )
 returns bigint
-language sql
+language plpgsql
 volatile
 security definer
 set search_path = public
 as $$
+declare
+  today date := (now() at time zone 'utc')::date;
+  used integer;
+  claimed_id bigint;
+begin
+  -- One claimer at a time for this day. Released when the transaction ends.
+  perform pg_advisory_xact_lock(hashtext('eraya.notification_claim.' || today::text));
+
+  if p_cap is not null then
+    select count(*) into used
+      from public.notification_deliveries d
+     where d.digest_date = today
+       and d.status <> 'skipped';
+
+    if used >= greatest(0, p_cap) then
+      return null;
+    end if;
+  end if;
+
   insert into public.notification_deliveries
     (profile_id, kind, digest_date, status, attempts)
   values
-    (p_member, p_kind, (now() at time zone 'utc')::date, 'claimed', 0)
+    (p_member, p_kind, today, 'claimed', 0)
   on conflict (profile_id, kind, digest_date) do nothing
-  returning id;
+  returning id into claimed_id;
+
+  return claimed_id;
+end;
 $$;
 
-comment on function public.claim_digest_slot(uuid, text) is
-  'Reserves today''s single send for one member. Returns the delivery id, or nothing if somebody already holds it. The unique index is the mutex.';
+comment on function public.claim_digest_slot(uuid, text, integer) is
+  'Reserves today''s single send for one member and kind, refusing once p_cap sends have been claimed across every kind. Serialised on an advisory day lock so the cap holds between concurrent workers; the unique index still prevents a duplicate for one member.';
 
-revoke execute on function public.claim_digest_slot(uuid, text)
+revoke execute on function public.claim_digest_slot(uuid, text, integer)
   from public, anon, authenticated;
 
 /* How it ended. Separate from the claim so a crash leaves a `claimed` row
@@ -716,10 +1028,22 @@ revoke execute on function public.finish_digest_delivery(
 -- activity badges are: a counter is a second copy of a fact and the copy is
 -- the one that ends up wrong.
 --
--- `claimed` counts towards the cap as well as `sent`. A claim that has not
--- finished is either in flight or stuck, and in both cases assuming it did not
--- consume provider capacity is the optimistic reading -- which is the wrong
--- direction for a limit that protects sign-in email.
+-- ❗ Everything except 'skipped' counts, and every kind counts.
+--
+-- 'claimed' counts because a claim that has not finished is either in flight or
+-- stuck, and assuming it consumed no provider capacity is the optimistic
+-- reading -- the wrong direction for a limit protecting sign-in email.
+--
+-- 'failed' counts for a less obvious reason. A send can fail in a way that
+-- reached the provider anyway: a transport error after the request was
+-- accepted, or a response this worker never saw. Treating those as free would
+-- let a run that is failing loudly go on consuming the allowance while
+-- reporting that it had not. Only 'skipped' is genuinely free -- no address was
+-- resolved, so no request was made.
+--
+-- Across kinds, not per kind, because member digests and moderator reminders
+-- share one Resend account. A per-kind count would let the two together exceed
+-- a ceiling each of them respected.
 
 create or replace function public.digest_sent_counts()
 returns table (today integer, this_month integer)
@@ -731,13 +1055,11 @@ as $$
   with b as (select (now() at time zone 'utc')::date as d)
   select
     (select count(*)::integer from public.notification_deliveries d, b
-      where d.kind = 'activity_digest'
-        and d.digest_date = b.d
-        and d.status in ('claimed', 'sent')),
+      where d.digest_date = b.d
+        and d.status <> 'skipped'),
     (select count(*)::integer from public.notification_deliveries d, b
-      where d.kind = 'activity_digest'
-        and d.digest_date >= date_trunc('month', b.d)::date
-        and d.status in ('claimed', 'sent'));
+      where d.digest_date >= date_trunc('month', b.d)::date
+        and d.status <> 'skipped');
 $$;
 
 revoke execute on function public.digest_sent_counts() from public, anon, authenticated;
@@ -810,51 +1132,113 @@ select p.id from public.profiles p
 on conflict (profile_id) do nothing;
 
 -- ---------------------------------------------------------------------------
--- The schedule, created switched off
+-- The moderator's reminder that photographs are waiting
 -- ---------------------------------------------------------------------------
 --
--- 02:30 UTC is 08:00 IST, which is a reasonable hour to find out somebody is
--- interested in you and not a reasonable hour to be woken by a phone.
+-- Content moderation withholds a new photograph until a person approves it, and
+-- nothing tells that person a photograph has arrived. The queue is only as fast
+-- as somebody remembering to open a page that is deliberately unlinked -- which
+-- at 61 registrations a week is not a mechanism, it is a hope.
 --
--- ❗ `active = false` immediately afterwards. The job exists so that turning it
--- on is one statement rather than a remembered incantation, and it fires
--- nothing in the meantime. Applying this migration sends no email.
+-- So one email a day, to moderators who asked for it, only when there is
+-- something to do.
 --
--- The call carries a shared secret from Vault rather than the service-role
--- key: the Edge Function needs to know the caller is the scheduler, and does
--- not need the caller to be omnipotent. `ACTIVITY_DIGEST_CRON_SECRET` must be
--- set in Vault before the job is enabled; with it absent the request is sent
--- with an empty header and the function refuses, which is the safe direction.
+-- WHAT IT COUNTS, and what it deliberately does not.
+--
+-- Only 'pending': photographs uploaded since moderation began, invisible to
+-- everybody but their owner, with a real person waiting to be seen.
+--
+-- NOT 'grandfathered'. Those predate moderation and are already visible, so
+-- nobody is waiting on them and there is no deadline attached. Including them
+-- would mean a reminder that never goes quiet -- 57 rows on the day this is
+-- applied -- and a reminder that is always on is a reminder nobody reads. The
+-- retrospective backlog is worked through without a notification, by choice.
+--
+-- WHO GETS IT. Both conditions, every day:
+--
+--   currently authorised -- the address is in ops_config.moderation_admins at
+--   the moment the query runs, so revoking somebody's access by editing that
+--   row also stops their email, with no second place to remember;
+--
+--   explicitly enabled -- notification_settings.moderation_reminder is true.
+--   Null and false both mean no. That column is service-role writable only, so
+--   nobody can subscribe themselves to an operational notification.
 
-do $$
-begin
-  if not exists (select 1 from cron.job where jobname = 'activity-digest-daily') then
-    perform cron.schedule(
-      'activity-digest-daily',
-      '30 2 * * *',
-      $job$
-      select net.http_post(
-        url := (select value #>> '{}' from public.ops_config
-                 where key = 'activity_digest_function_url'),
-        headers := jsonb_build_object(
-          'Content-Type', 'application/json',
-          'x-digest-secret',
-          coalesce((select decrypted_secret from vault.decrypted_secrets
-                     where name = 'ACTIVITY_DIGEST_CRON_SECRET'), '')
-        ),
-        body := '{"source":"pg_cron"}'::jsonb,
-        timeout_milliseconds := 55000
-      );
-      $job$
-    );
-  end if;
-
-  update cron.job set active = false where jobname = 'activity-digest-daily';
-end
+create or replace function public.moderation_reminder_candidates()
+returns table (
+  profile_id uuid,
+  ui_locale text,
+  pending integer,
+  oldest_hours integer
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with today as (select (now() at time zone 'utc')::date as d),
+  queue as (
+    select
+      count(*)::integer as pending,
+      -- Whole hours, floored. A reminder saying "the oldest has waited 2 hours"
+      -- is actionable; one saying 2.4 is pretending to a precision nobody needs.
+      coalesce(
+        floor(extract(epoch from (now() - min(ph.created_at))) / 3600)::integer,
+        0
+      ) as oldest_hours
+    from public.profile_photos ph
+    where ph.moderation_state = 'pending'
+  ),
+  admins as (
+    select lower(btrim(allowed.email)) as email
+      from public.ops_config c,
+           jsonb_array_elements_text(c.value) as allowed(email)
+     where c.key = 'moderation_admins'
+  )
+  select
+    p.id,
+    p.ui_locale,
+    queue.pending,
+    queue.oldest_hours
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  join public.notification_settings ns on ns.profile_id = p.id
+  join admins on admins.email = lower(btrim(coalesce(u.email, '')))
+  cross join queue
+  cross join today
+  where ns.moderation_reminder is true
+    and coalesce(u.email, '') <> ''
+    -- Nothing to do means no email. This is what keeps it quiet.
+    and queue.pending > 0
+    -- At most one per moderator per day, same mechanism as the member digest.
+    and not exists (
+      select 1 from public.notification_deliveries d
+       where d.profile_id = p.id
+         and d.kind = 'moderation_queue'
+         and d.digest_date = today.d
+    )
+  order by p.id;
 $$;
 
--- Where the job posts. Null until the owner sets it, and a null url makes
--- `net.http_post` fail rather than call something unintended.
+comment on function public.moderation_reminder_candidates() is
+  'Moderators who should be reminded that photographs are waiting: currently in ops_config.moderation_admins AND moderation_reminder = true, and only when at least one photograph is pending. Never counts the grandfathered backlog. Returns no email address. Service role only.';
+
+revoke execute on function public.moderation_reminder_candidates()
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Where the scheduled job will post
+-- ---------------------------------------------------------------------------
+--
+-- The row exists so the runbook has somewhere to put the address without a
+-- second migration. Null until the owner sets it, and a null url makes
+-- `net.http_post` fail rather than call something unintended -- so even a
+-- schedule created by mistake, before the address is set, calls nothing.
+--
+-- The schedule itself is NOT created here: see the note at the top of this
+-- file, and docs/21-activity-notifications.md for the two statements that
+-- create it.
+
 insert into public.ops_config (key, value) values
   ('activity_digest_function_url', 'null'::jsonb)
 on conflict (key) do nothing;

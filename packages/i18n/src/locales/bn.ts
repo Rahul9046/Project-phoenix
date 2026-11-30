@@ -441,6 +441,18 @@ export const bn: Translations = {
      * really asking what a person looking over their shoulder would see.
      */
     notifications: {
+      /*
+       * The prompt, asked once. Two buttons and neither preselected -- a
+       * default would be a suggestion the member has to notice in order to
+       * disagree with, and the suggestion would be "yes, email me".
+       */
+      promptTitle: "কিছু ঘটলে আমরা আপনাকে ইমেল করব?",
+      promptBody: "দিনে সর্বাধিক একটি ইমেল — যখন কেউ আপনার প্রতি আগ্রহী, একটি নতুন যোগাযোগ হয়, বা কোনও বার্তা অপেক্ষা করছে।",
+      promptAccept: "হ্যাঁ, ইমেল করুন",
+      promptDecline: "না, ধন্যবাদ",
+      promptDismiss: "বন্ধ করুন",
+      promptThanks: "আমরা আপনাকে জানাব। যখন খুশি সেটিংসে এটি বদলাতে পারেন।",
+      promptDeclined: "আমরা আপনাকে কার্যকলাপ সম্পর্কে ইমেল করব না। যখন খুশি সেটিংসে এটি বদলাতে পারেন।",
       title: "কার্যকলাপ সম্পর্কে ইমেল",
       lede: "দিনে সর্বাধিক একটি ইমেল, যখন কেউ আপনার প্রতি আগ্রহী বা কোনও বার্তা অপেক্ষা করছে।",
       note: "ইমেলে আমরা কখনও বলি না কে। কোনও নাম নয়, কোনও ছবি নয়, এবং কেউ আপনাকে যা লিখেছে তা কখনও নয়।",

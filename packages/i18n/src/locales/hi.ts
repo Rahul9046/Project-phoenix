@@ -442,6 +442,18 @@ export const hi: Translations = {
      * really asking what a person looking over their shoulder would see.
      */
     notifications: {
+      /*
+       * The prompt, asked once. Two buttons and neither preselected -- a
+       * default would be a suggestion the member has to notice in order to
+       * disagree with, and the suggestion would be "yes, email me".
+       */
+      promptTitle: "कुछ होने पर हम आपको ईमेल करें?",
+      promptBody: "दिन में अधिकतम एक ईमेल — जब कोई आपमें रुचि रखता हो, कोई नया संबंध बने, या कोई संदेश आपका इंतज़ार कर रहा हो।",
+      promptAccept: "हाँ, ईमेल करें",
+      promptDecline: "नहीं, धन्यवाद",
+      promptDismiss: "बंद करें",
+      promptThanks: "हम आपको बताते रहेंगे। जब चाहें, सेटिंग्स में इसे बदल सकते हैं।",
+      promptDeclined: "हम आपको गतिविधि के बारे में ईमेल नहीं करेंगे। जब चाहें, सेटिंग्स में इसे बदल सकते हैं।",
       title: "गतिविधि के बारे में ईमेल",
       lede: "दिन में अधिकतम एक ईमेल, जब कोई आपमें रुचि रखता हो या कोई संदेश आपका इंतज़ार कर रहा हो।",
       note: "ईमेल में हम कभी नहीं बताते कि कौन। कोई नाम नहीं, कोई तस्वीर नहीं, और किसी ने आपको जो लिखा वह कभी नहीं।",

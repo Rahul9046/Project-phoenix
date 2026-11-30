@@ -441,6 +441,18 @@ export const te: Translations = {
      * really asking what a person looking over their shoulder would see.
      */
     notifications: {
+      /*
+       * The prompt, asked once. Two buttons and neither preselected -- a
+       * default would be a suggestion the member has to notice in order to
+       * disagree with, and the suggestion would be "yes, email me".
+       */
+      promptTitle: "ఏదైనా జరిగినప్పుడు మేము మీకు ఇమెయిల్ చేయాలా?",
+      promptBody: "రోజుకు గరిష్ఠంగా ఒక ఇమెయిల్ — ఎవరికైనా మీపై ఆసక్తి ఉన్నప్పుడు, కొత్త అనుబంధం ఏర్పడినప్పుడు, లేదా ఒక సందేశం ఎదురు చూస్తున్నప్పుడు.",
+      promptAccept: "అవును, ఇమెయిల్ చేయండి",
+      promptDecline: "వద్దు, ధన్యవాదాలు",
+      promptDismiss: "మూసివేయండి",
+      promptThanks: "మేము మీకు తెలియజేస్తాము. మీకు కావలసినప్పుడు సెట్టింగ్‌లలో మార్చుకోవచ్చు.",
+      promptDeclined: "కార్యకలాపాల గురించి మేము మీకు ఇమెయిల్ చేయము. మీకు కావలసినప్పుడు సెట్టింగ్‌లలో మార్చుకోవచ్చు.",
       title: "కార్యకలాపాల గురించి ఇమెయిల్",
       lede: "రోజుకు గరిష్ఠంగా ఒక ఇమెయిల్ — ఎవరికైనా మీపై ఆసక్తి ఉన్నప్పుడు లేదా ఒక సందేశం ఎదురు చూస్తున్నప్పుడు.",
       note: "ఇమెయిల్‌లో ఎవరో అని మేము ఎప్పుడూ చెప్పము. పేర్లు లేవు, ఛాయాచిత్రాలు లేవు, ఎవరైనా మీకు రాసినది ఎప్పుడూ లేదు.",

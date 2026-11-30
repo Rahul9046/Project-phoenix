@@ -150,9 +150,26 @@ check(
   "registering is not consent to engagement email",
 );
 check(
-  "the scheduled job is created inactive",
-  /update cron\.job set active = false where jobname = 'activity-digest-daily'/.test(dflat),
-  "the schedule exists so enabling it is one statement, and fires nothing meanwhile",
+  "❗ the migration creates NO scheduled job",
+  !/cron\.schedule/.test(dflat) && !/cron\.job/.test(dflat),
+  "it cannot start emailing people, flag or no flag -- see the note at the top of the migration",
+);
+check(
+  "❗ and installs no extension",
+  !/create extension/i.test(dflat),
+  "creating pg_cron and querying cron.job in one transaction fails on a privilege the grants apply out of band; rehearsed and measured",
+);
+check(
+  "the runbook carries the statements instead",
+  (() => {
+    const doc = readFileSync(join(ROOT, "docs/21-activity-notifications.md"), "utf8");
+    return (
+      /create extension if not exists pg_cron/.test(doc) &&
+      /create extension if not exists pg_net/.test(doc) &&
+      /cron\.schedule\(/.test(doc)
+    );
+  })(),
+  "docs/21-activity-notifications.md, the activation procedure",
 );
 check(
   "the function url starts null",
@@ -367,6 +384,109 @@ check(
 );
 
 // ---------------------------------------------------------------------------
+section("The decision is made on arrival time, not on a total");
+// ---------------------------------------------------------------------------
+
+const since = fn("public.interests_pending_since");
+const unreadSince = fn("public.unread_conversations_since");
+check("interests_pending_since is defined", Boolean(since));
+check("unread_conversations_since is defined", Boolean(unreadSince));
+
+check(
+  "❗ interests_pending_since is interests_pending_for plus an arrival term",
+  (() => {
+    const a = (pending?.text ?? "").replace(/interests_pending_for/g, "X");
+    const b = (since?.text ?? "")
+      .replace(/interests_pending_since/g, "X")
+      .replace(/ and i\.created_at > coalesce\(p_since, '-infinity'::timestamptz\)/, "")
+      .replace(/, p_since timestamptz/, "")
+      .replace(/\(p_member uuid \)/, "(p_member uuid)");
+    // Compare the predicate sets rather than the text: the only difference must
+    // be the arrival-time clause.
+    const terms = (t) =>
+      (t.match(/and (?:not exists|public\.\w+|p\.\w+ =|i\.\w+ =)/g) ?? []).sort().join("|");
+    return terms(a) === terms(b);
+  })(),
+  "every exclusion the total honours, the fresh count must honour too",
+);
+check(
+  "unread_conversations_since adds the same kind of term",
+  /latest\.created_at > coalesce\(p_since, '-infinity'::timestamptz\)/.test(unreadSince?.text ?? ""),
+);
+check(
+  "❗ the candidate query returns fresh counts as well as totals",
+  /public\.interests_pending_since\(e\.id, ls\.completed_at\)/.test(cand) &&
+    /public\.unread_conversations_since\(e\.id, ls\.completed_at\)/.test(cand),
+  "a total cannot tell 'the same three' from 'two of those and somebody new'",
+);
+check(
+  "and no longer returns what was last reported as the decision input",
+  !/ls\.interests_notified,\s*ls\.matches_notified/.test(cand),
+  "the counts are still stored, but comparing them is what missed the replacement case",
+);
+
+// ---------------------------------------------------------------------------
+section("The moderator reminder");
+// ---------------------------------------------------------------------------
+
+check(
+  "the reminder switch is inserted as false",
+  /\('moderation_reminder_enabled', 'false'::jsonb\)/.test(d),
+);
+const reminder = fn("public.moderation_reminder_candidates");
+check("moderation_reminder_candidates is defined", Boolean(reminder));
+const rem = reminder?.text ?? "";
+check(
+  "❗ it counts pending photographs and NOT the grandfathered backlog",
+  /ph\.moderation_state = 'pending'/.test(rem) && !/grandfathered/.test(rem),
+  "the grandfathered rows are already visible and nobody is waiting on them; including them would be a reminder that never goes quiet",
+);
+check(
+  "it sends nothing when the queue is empty",
+  /queue\.pending > 0/.test(rem),
+);
+check(
+  "the recipient must be currently allowlisted",
+  /c\.key = 'moderation_admins'/.test(rem),
+  "revoking access by editing that row also stops the email, with no second place to remember",
+);
+check(
+  "and must have explicitly enabled it",
+  /ns\.moderation_reminder is true/.test(rem),
+  "null and false both mean no",
+);
+check(
+  "❗ moderation_reminder is not member-writable",
+  !/grant (insert|update)[^;]*moderation_reminder/.test(dflat),
+  "a member must not be able to subscribe themselves to an operational notification",
+);
+check(
+  "it returns no email address",
+  (() => {
+    /*
+     * The RETURNS TABLE is what reaches the caller, so that is what this has
+     * to read. The body necessarily mentions the email column -- it matches
+     * the allowlist on it -- so grepping the whole function for the word
+     * establishes nothing, which is how the first version of this check
+     * failed.
+     */
+    const signature = rem.slice(rem.indexOf("returns table"), rem.indexOf("language sql"));
+    return signature.length > 0 && !/email/i.test(signature);
+  })(),
+  "a leak of this function's output must not be a leak of an address list",
+);
+check(
+  "it is service-role only",
+  /revoke execute on function public\.moderation_reminder_candidates\(\) from public, anon, authenticated;/.test(
+    dflat,
+  ),
+);
+check(
+  "one reminder per moderator per day, by the same mechanism",
+  /d\.kind = 'moderation_queue'/.test(rem) && /d\.digest_date = today\.d/.test(rem),
+);
+
+// ---------------------------------------------------------------------------
 section("One send per member per day, across processes");
 // ---------------------------------------------------------------------------
 
@@ -379,17 +499,32 @@ check(
 );
 check(
   "the claim is an insert that loses quietly",
-  /on conflict \(profile_id, kind, digest_date\) do nothing returning id;/.test(dflat),
+  /on conflict \(profile_id, kind, digest_date\) do nothing returning id into claimed_id;/.test(dflat),
 );
 check(
   "a claim is recorded before anything is sent",
-  /values \( ?p_member, p_kind, \(now\(\) at time zone 'utc'\)::date, 'claimed', 0 ?\)/.test(dflat),
+  /values \( ?p_member, p_kind, today, 'claimed', 0 ?\)/.test(dflat),
   "the failure mode of a crash is then a visible stuck row, not a second email",
 );
 check(
-  "claimed rows count towards the cap as well as sent ones",
-  /d\.status in \('claimed', 'sent'\)/.test(dflat),
-  "assuming an unfinished claim consumed no provider capacity is the wrong direction for a limit protecting sign-in",
+  "❗ the cap is enforced inside the claim, under an advisory day lock",
+  /pg_advisory_xact_lock\(hashtext\('eraya\.notification_claim\.' \|\| today::text\)\)/.test(dflat) &&
+    /if used >= greatest\(0, p_cap\) then return null;/.test(dflat),
+  "the worker's own budget is advisory: two workers compute the same answer and would spend it twice",
+);
+check(
+  "❗ that count spans every kind",
+  (() => {
+    const claim = fn("public.claim_digest_slot")?.text ?? "";
+    const where = claim.slice(claim.indexOf("select count(*) into used"));
+    return /d\.digest_date = today and d\.status <> 'skipped'/.test(where) && !/d\.kind/.test(where);
+  })(),
+  "member digests and moderator reminders share one Resend allowance",
+);
+check(
+  "everything but 'skipped' counts towards the cap",
+  /d\.status <> 'skipped'/.test(dflat) && !/status in \('claimed', 'sent'\)/.test(dflat),
+  "a claim in flight and a send that failed after reaching the provider both consumed capacity",
 );
 check(
   "the day boundary is UTC everywhere, so two workers agree on 'today'",
@@ -397,7 +532,7 @@ check(
 );
 check(
   "claim_digest_slot is service-role only",
-  /revoke execute on function public\.claim_digest_slot\(uuid, text\) from public, anon, authenticated;/.test(
+  /revoke execute on function public\.claim_digest_slot\(uuid, text, integer\) from public, anon, authenticated;/.test(
     dflat,
   ),
 );
@@ -473,14 +608,46 @@ check(
 );
 check(
   "❗ the unsubscribe token is not readable by the member",
-  /grant select \(profile_id, activity_digest, updated_at\) on public\.notification_settings to authenticated;/.test(
+  /grant select \(profile_id, activity_digest, digest_prompt_dismissed_at, moderation_reminder, updated_at\) on public\.notification_settings to authenticated;/.test(
     dflat,
   ) && !/grant select[^;]*unsubscribe_token/.test(dflat),
   "a token readable by a client ends up in a network log, a crash report and an analytics payload",
 );
 check(
-  "a member may write only the preference column",
-  /grant update \(activity_digest\) on public\.notification_settings to authenticated;/.test(dflat),
+  "❗ a member holds NO insert or update grant on the table",
+  !/grant insert[^;]*notification_settings/.test(dflat) &&
+    !/grant update[^;]*notification_settings/.test(dflat),
+  "PostgREST's upsert assigns profile_id in its DO UPDATE, which needs a grant nobody should have; the writes are functions instead",
+);
+check(
+  "the two writes a member may make are named functions",
+  /grant execute on function public\.set_activity_digest\(boolean\) to authenticated;/.test(dflat) &&
+    /grant execute on function public\.dismiss_digest_prompt\(\) to authenticated;/.test(dflat),
+);
+check(
+  "neither takes a member id",
+  (() => {
+    const set = fn("public.set_activity_digest")?.text ?? "";
+    const dismiss = fn("public.dismiss_digest_prompt")?.text ?? "";
+    return /values \( ?auth\.uid\(\)/.test(set) && /values \( ?auth\.uid\(\)/.test(dismiss);
+  })(),
+  "a member-id parameter would be an endpoint for unsubscribing other people",
+);
+check(
+  "❗ dismissing cannot touch the preference",
+  (() => {
+    const dismiss = fn("public.dismiss_digest_prompt")?.text ?? "";
+    return dismiss.length > 0 && !/activity_digest/.test(dismiss);
+  })(),
+  "a dismissal says 'stop asking me' and must not answer the question",
+);
+check(
+  "both write policies are kept as the second layer",
+  /for insert to authenticated with check \(profile_id = auth\.uid\(\)\)/.test(dflat) &&
+    /for update to authenticated using \(profile_id = auth\.uid\(\)\) with check \(profile_id = auth\.uid\(\)\)/.test(
+      dflat,
+    ),
+  "unreachable from a client today, and what stops a widened grant reaching somebody else's row",
 );
 check(
   "no delete grant",
@@ -536,27 +703,35 @@ check(
 section("Scheduling");
 // ---------------------------------------------------------------------------
 
-check("pg_cron is installed", /create extension if not exists pg_cron/.test(d));
-check("pg_net is installed", /create extension if not exists pg_net/.test(d));
+const doc = readFileSync(join(ROOT, "docs/21-activity-notifications.md"), "utf8");
 check(
-  "the job runs once a day, not more",
-  /'30 2 \* \* \*'/.test(d),
+  "the runbook schedules it once a day, not more",
+  /'30 2 \* \* \*'/.test(doc),
   "02:30 UTC is 08:00 IST",
 );
 check(
   "❗ the scheduler authenticates with a shared secret, not the service-role key",
-  /'x-digest-secret'/.test(d) && !/service_role_key/.test(d),
+  /x-digest-secret/.test(doc) && !/service_role_key/.test(doc),
   "the scheduler must prove it is the scheduler; it does not need to be omnipotent",
 );
 check(
   "the secret comes from Vault",
-  /vault\.decrypted_secrets where name = 'ACTIVITY_DIGEST_CRON_SECRET'/.test(dflat),
+  /vault\.decrypted_secrets/.test(doc) && /ACTIVITY_DIGEST_CRON_SECRET/.test(doc),
 );
 check(
-  "a missing secret sends an empty header, which the function refuses",
-  /coalesce\(\(select decrypted_secret from vault\.decrypted_secrets where name = 'ACTIVITY_DIGEST_CRON_SECRET'\), ''\)/.test(
-    dflat,
-  ),
+  "the url the job posts to starts null in the migration",
+  /\('activity_digest_function_url', 'null'::jsonb\)/.test(d),
+  "so a schedule created before the address is set calls nothing",
+);
+check(
+  "the runbook says a dump comes first",
+  /db dump --linked/.test(doc),
+  "there is no PITR and no backups on this plan",
+);
+check(
+  "❗ and does not offer restoring a dump as a routine rollback",
+  /not a routine rollback|NOT a routine|last resort/i.test(doc),
+  "restoring an older dump over live production would discard everything written since",
 );
 
 // ---------------------------------------------------------------------------

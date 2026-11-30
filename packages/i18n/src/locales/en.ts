@@ -639,6 +639,18 @@ export const en = {
      * really asking what a person looking over their shoulder would see.
      */
     notifications: {
+      /*
+       * The prompt, asked once. Two buttons and neither preselected -- a
+       * default would be a suggestion the member has to notice in order to
+       * disagree with, and the suggestion would be "yes, email me".
+       */
+      promptTitle: "Shall we email you when something happens?",
+      promptBody: "One email a day at most, when somebody is interested in you, you have a new connection, or a message is waiting.",
+      promptAccept: "Yes, email me",
+      promptDecline: "No thanks",
+      promptDismiss: "Close",
+      promptThanks: "We'll let you know. You can change this in Settings whenever you like.",
+      promptDeclined: "We won't email you about activity. You can change this in Settings whenever you like.",
       title: "Email about activity",
       lede: "One email a day at most, when somebody is interested in you or a message is waiting.",
       note: "We never say who, in an email. No names, no photographs, and never anything anybody wrote to you.",

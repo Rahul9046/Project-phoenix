@@ -37,6 +37,7 @@ type Harness = {
   claims: string[];
   finishes: { id: number; status: string; counts?: unknown; reason?: string | null }[];
   waits: number[];
+  ceilings: (number | undefined)[];
 };
 
 function harness(options: {
@@ -45,7 +46,7 @@ function harness(options: {
   usage?: { today: number; thisMonth: number };
   authToday?: number;
   /** Return null to simulate another worker already holding today's slot. */
-  claim?: (profileId: string, attempt: number) => number | null;
+  claim?: (profileId: string, attempt: number, dayCeiling?: number) => number | null;
   address?: (profileId: string) => string | null;
   send?: (to: string, attempt: number) => SendResult;
 }): Harness {
@@ -53,6 +54,7 @@ function harness(options: {
   const claims: string[] = [];
   const finishes: Harness["finishes"] = [];
   const waits: number[] = [];
+  const ceilings: number[] = [];
   let claimCount = 0;
   let sendCount = 0;
   let nextId = 1;
@@ -62,10 +64,11 @@ function harness(options: {
     usage: async () => options.usage ?? { today: 0, thisMonth: 0 },
     authEmailsToday: async () => options.authToday ?? 0,
     candidates: async () => options.candidates ?? [],
-    claim: async (profileId) => {
+    claim: async (profileId, dayCeiling) => {
       claims.push(profileId);
+      ceilings.push(dayCeiling);
       const result = options.claim
-        ? options.claim(profileId, claimCount++)
+        ? options.claim(profileId, claimCount++, dayCeiling)
         : nextId++;
       return result;
     },
@@ -92,24 +95,35 @@ function harness(options: {
     log: () => {},
   };
 
-  return { ports, mailbox, claims, finishes, waits };
+  return { ports, mailbox, claims, finishes, waits, ceilings };
 }
 
 let seq = 0;
+/**
+ * A candidate as `activity_digest_candidates` returns one.
+ *
+ * The fresh counts default to the totals, which is what the SQL returns for a
+ * member who has never had a digest -- the watermark is null, so everything
+ * waiting arrived after it. A test about the dedupe overrides them.
+ */
 function candidate(overrides: Partial<DigestCandidate> = {}): DigestCandidate {
   seq += 1;
+  const base = {
+    interests: 0,
+    matches: 0,
+    unread: 0,
+    ...overrides,
+  };
   return {
     profile_id: `member-${seq}`,
     ui_locale: "en",
     unsubscribe_token: `tok-${seq}-${"0".repeat(32)}`,
-    interests: 0,
-    matches: 0,
-    unread: 0,
-    last_interests: null,
-    last_matches: null,
-    last_unread: null,
+    fresh_interests: base.interests,
+    fresh_matches: base.matches,
+    fresh_unread: base.unread,
+    ...base,
     ...overrides,
-  };
+  } as DigestCandidate;
 }
 
 const RUN = { siteUrl: "https://eraya.app", today: "2026-11-30", providerConfigured: true };
@@ -204,13 +218,29 @@ test("no activity produces no email, and nothing is claimed for that member", as
 test("activity already notified does not produce a second email", async () => {
   const h = harness({
     candidates: [
-      candidate({ interests: 3, last_interests: 3, last_matches: 0, last_unread: 0 }),
+      candidate({ interests: 3, fresh_interests: 0, fresh_matches: 0, fresh_unread: 0 }),
     ],
   });
   const summary = await runDigest(h.ports, RUN);
   assert.equal(summary.sent, 0);
   assert.equal(summary.skippedNothingNew, 1);
   assert.equal(h.claims.length, 0);
+});
+
+test("❗ an unchanged total with a fresh arrival DOES produce one", async () => {
+  /*
+   * Three were reported; one withdrew; a fourth arrived. The total is three
+   * again and somebody is waiting. The worker must send, and does so because
+   * the SQL told it one of them is new.
+   */
+  const h = harness({
+    candidates: [
+      candidate({ interests: 3, fresh_interests: 1, fresh_matches: 0, fresh_unread: 0 }),
+    ],
+  });
+  const summary = await runDigest(h.ports, RUN);
+  assert.equal(summary.sent, 1);
+  assert.equal(h.mailbox.length, 1);
 });
 
 test("the counts that were sent are recorded, so tomorrow can tell", async () => {
@@ -506,7 +536,7 @@ test("a dry run decides everything and sends nothing", async () => {
     candidates: [
       candidate({ interests: 3 }),
       candidate(),
-      candidate({ interests: 2, last_interests: 2, last_matches: 0, last_unread: 0 }),
+      candidate({ interests: 2, fresh_interests: 0, fresh_matches: 0, fresh_unread: 0 }),
     ],
   });
 
@@ -547,4 +577,42 @@ test("the worker emails exactly who it was given, and nobody else", async () => 
   assert.equal(summary.sent, 0);
   assert.equal(h.claims.length, 0);
   assert.equal(h.mailbox.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// The cap the database enforces
+// ---------------------------------------------------------------------------
+
+test("❗ every claim carries the day's absolute ceiling, not the remaining budget", async () => {
+  /*
+   * The worker's own budget is advisory: two workers starting together compute
+   * the same remaining allowance and would between them spend it twice. What
+   * makes the ceiling true is that each claim tells the database the absolute
+   * number of sends allowed today -- already spent plus still allowed -- and
+   * the database refuses the one that would exceed it, under a lock.
+   */
+  const h = harness({
+    settings: { ...ON, activity_digest_daily_cap: "60" },
+    usage: { today: 25, thisMonth: 25 },
+    candidates: [candidate({ interests: 1 }), candidate({ interests: 1 })],
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.budget, 35, "35 left of 60");
+  for (const ceiling of h.ceilings) {
+    assert.equal(ceiling, 60, "the ceiling is 25 spent + 35 left, not 35");
+  }
+});
+
+test("a claim refused by the database's cap is not a send", async () => {
+  // What the database does when two workers race: the loser gets null.
+  const h = harness({
+    candidates: [candidate({ interests: 1 }), candidate({ interests: 1 })],
+    claim: (_id, attempt) => (attempt === 0 ? 1 : null),
+  });
+  const summary = await runDigest(h.ports, RUN);
+  assert.equal(summary.sent, 1);
+  assert.equal(summary.skippedNotClaimed, 1);
+  assert.equal(h.mailbox.length, 1);
 });

@@ -51,12 +51,14 @@ export type DigestCandidate = {
   profile_id: string;
   ui_locale: string | null;
   unsubscribe_token: string;
+  /** What is waiting, which is what the email reports. */
   interests: number;
   matches: number;
   unread: number;
-  last_interests: number | null;
-  last_matches: number | null;
-  last_unread: number | null;
+  /** What arrived since the last digest, which is what the decision uses. */
+  fresh_interests: number;
+  fresh_matches: number;
+  fresh_unread: number;
 };
 
 export type SendResult = {
@@ -74,8 +76,14 @@ export type DigestPorts = {
   /** Authentication email sent today, so the reserve is measured not assumed. */
   authEmailsToday(): Promise<number>;
   candidates(limit: number): Promise<DigestCandidate[]>;
-  /** The delivery id, or null when somebody else already holds today's slot. */
-  claim(profileId: string): Promise<number | null>;
+  /**
+   * The delivery id, or null when somebody else holds today's slot for this
+   * member -- OR when `dayCeiling` sends have already been claimed across every
+   * kind. The second case is why the cap is a parameter: it is enforced inside
+   * the database, under a lock, so two workers cannot each spend the whole
+   * budget.
+   */
+  claim(profileId: string, dayCeiling: number): Promise<number | null>;
   /** Resolved separately from `candidates`, which deliberately returns no address. */
   address(profileId: string): Promise<string | null>;
   send(input: {
@@ -201,6 +209,20 @@ export async function runDigest(
   if (budget <= 0) return empty(dryRun, "budget_exhausted", budget);
 
   /*
+   * The absolute number of sends allowed today, across every kind -- what has
+   * already gone plus what is left. Passed into each claim so the database can
+   * refuse the one that would exceed it.
+   *
+   * ❗ The worker's own `budget` arithmetic is advisory. It is computed once,
+   * at the top of a run, so two workers starting together compute the same
+   * answer and would between them send twice it. The loop below still respects
+   * `budget` because stopping early is cheaper than being refused, but the
+   * thing that makes the ceiling TRUE is the check inside
+   * `claim_digest_slot`.
+   */
+  const dayCeiling = usage.today + budget;
+
+  /*
    * A real run with no provider key refuses here, before anything is claimed.
    * Discovering a missing secret after the claim would leave a row marked
    * `claimed` for every eligible member and nothing sent -- today's slots all
@@ -247,9 +269,9 @@ export async function runDigest(
     };
 
     const decision = decideDigest(now, {
-      interests: row.last_interests,
-      matches: row.last_matches,
-      unread: row.last_unread,
+      interests: num(row.fresh_interests, 0),
+      matches: num(row.fresh_matches, 0),
+      unread: num(row.fresh_unread, 0),
     });
 
     if (!decision.send) {
@@ -264,7 +286,7 @@ export async function runDigest(
     }
 
     // ---- Claim, then send. Never the other way round. --------------------
-    const id = await ports.claim(row.profile_id);
+    const id = await ports.claim(row.profile_id, dayCeiling);
     if (id === null) {
       summary.skippedNotClaimed++;
       continue;

@@ -4,7 +4,10 @@ import { useId, useState } from "react";
 
 import { ErrorMessage } from "@/features/auth/components/ErrorMessage";
 import { useT } from "@/features/i18n/LocaleProvider";
-import { type DigestPreference, saveDigestPreference } from "@/features/account/notifications";
+import {
+  type DigestPreference,
+  saveDigestPreference,
+} from "@/features/account/notifications";
 
 /**
  * Turning the activity email on, or off again.

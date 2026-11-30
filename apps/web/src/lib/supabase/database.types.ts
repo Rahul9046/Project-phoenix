@@ -638,16 +638,20 @@ export type Database = {
       notification_settings: {
         Row: {
           activity_digest: boolean | null
+          digest_prompt_dismissed_at: string | null
+          moderation_reminder: boolean | null
           profile_id: string
           updated_at: string
         }
         Insert: {
           activity_digest?: boolean | null
+          digest_prompt_dismissed_at?: string | null
           profile_id: string
           updated_at?: string
         }
         Update: {
           activity_digest?: boolean | null
+          digest_prompt_dismissed_at?: string | null
           profile_id?: string
           updated_at?: string
         }
@@ -1553,6 +1557,8 @@ export type Database = {
       }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
+      dismiss_digest_prompt: { Args: never; Returns: undefined }
+      set_activity_digest: { Args: { p_wanted: boolean }; Returns: undefined }
       unsubscribe_by_token: { Args: { p_token: string }; Returns: boolean }
       visible_photo_count: { Args: { member: string }; Returns: number }
       visible_photo_path: { Args: { member: string }; Returns: string }

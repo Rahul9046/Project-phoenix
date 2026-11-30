@@ -65,16 +65,24 @@ test("the consent default is parsed the same way and defaults to closed", () => 
 // No activity produces no email
 // ---------------------------------------------------------------------------
 
-const never = { interests: null, matches: null, unread: null };
+/*
+ * A first-ever digest: the watermark is null in SQL, so everything waiting is
+ * fresh. Expressed here as "fresh equals the totals", which is what
+ * `activity_digest_candidates` returns in that case.
+ */
+const allFresh = (t) => ({ ...t });
+/** Nothing has arrived since the last digest. */
+const none = { interests: 0, matches: 0, unread: 0 };
 
 test("three zeroes is not a digest", () => {
-  const d = decideDigest({ interests: 0, matches: 0, unread: 0 }, never);
+  const d = decideDigest({ interests: 0, matches: 0, unread: 0 }, none);
   assert.equal(d.send, false);
   assert.equal(d.reason, "no-activity");
 });
 
 test("a negative count is treated as nothing, not as news", () => {
-  const d = decideDigest({ interests: -1, matches: 0, unread: 0 }, never);
+  const t = { interests: -1, matches: 0, unread: 0 };
+  const d = decideDigest(t, allFresh(t));
   assert.equal(d.send, false);
   assert.equal(d.reason, "no-activity");
 });
@@ -84,101 +92,94 @@ test("a negative count is treated as nothing, not as news", () => {
 // ---------------------------------------------------------------------------
 
 test("a first positive interest is sent", () => {
-  const d = decideDigest({ interests: 1, matches: 0, unread: 0 }, never);
+  const t = { interests: 1, matches: 0, unread: 0 };
+  const d = decideDigest(t, allFresh(t));
   assert.equal(d.send, true);
   assert.equal(d.reason, "new-activity");
 });
 
 test("a first mutual match is sent", () => {
-  assert.equal(decideDigest({ interests: 0, matches: 1, unread: 0 }, never).send, true);
+  const t = { interests: 0, matches: 1, unread: 0 };
+  assert.equal(decideDigest(t, allFresh(t)).send, true);
 });
 
 test("a first unread conversation is sent", () => {
-  assert.equal(decideDigest({ interests: 0, matches: 0, unread: 1 }, never).send, true);
+  const t = { interests: 0, matches: 0, unread: 1 };
+  assert.equal(decideDigest(t, allFresh(t)).send, true);
 });
 
 test("several kinds at once are one decision, not three", () => {
   // The consolidation requirement: there is one digest, so one decision.
-  const d = decideDigest({ interests: 4, matches: 2, unread: 3 }, never);
+  const t = { interests: 4, matches: 2, unread: 3 };
+  const d = decideDigest(t, allFresh(t));
   assert.equal(d.send, true);
   assert.equal(d.reason, "new-activity");
+});
+
+test("one fresh signal is enough, whatever the others are doing", () => {
+  const d = decideDigest({ interests: 9, matches: 4, unread: 2 }, { interests: 0, matches: 1, unread: 0 });
+  assert.equal(d.send, true);
 });
 
 // ---------------------------------------------------------------------------
 // Unchanged activity is not reported twice
 // ---------------------------------------------------------------------------
 
-test("the same counts a second time are not sent again", () => {
-  const d = decideDigest(
-    { interests: 3, matches: 1, unread: 0 },
-    { interests: 3, matches: 1, unread: 0 },
-  );
+test("activity that is waiting but not new is not sent again", () => {
+  const d = decideDigest({ interests: 3, matches: 1, unread: 0 }, none);
   assert.equal(d.send, false);
   assert.equal(d.reason, "nothing-new");
 });
 
 test("outstanding activity nobody has acted on is not re-sent day after day", () => {
   // The 183 unanswered interests must be announced once, not every morning.
-  const state = { interests: 183, matches: 0, unread: 0 };
-  assert.equal(decideDigest(state, { interests: 183, matches: 0, unread: 0 }).send, false);
+  assert.equal(decideDigest({ interests: 183, matches: 0, unread: 0 }, none).send, false);
 });
 
 test("one more interest is news", () => {
-  const d = decideDigest(
-    { interests: 4, matches: 1, unread: 0 },
-    { interests: 3, matches: 1, unread: 0 },
-  );
+  const d = decideDigest({ interests: 4, matches: 1, unread: 0 }, { interests: 1, matches: 0, unread: 0 });
   assert.equal(d.send, true);
 });
 
-test("a rise in any single signal is enough, even when the others fall", () => {
-  const d = decideDigest(
-    { interests: 1, matches: 5, unread: 0 },
-    { interests: 9, matches: 4, unread: 9 },
-  );
-  assert.equal(d.send, true);
-});
-
-test("❗ a count that FALLS is not news", () => {
+test("❗ a count that FALLS with nothing new is not news", () => {
   /*
-   * The trap a naive implementation falls into. Fingerprinting the counts and
-   * sending when they "changed" catches 3 -> 2 -- the number going down because
-   * somebody deleted their account or withdrew their interest -- and emails the
-   * member about LESS than they already ignored.
+   * A member was told about three. One withdrew. Two are waiting and nothing
+   * has arrived -- so there is nothing to say, and saying it would be telling
+   * them about LESS than they already ignored.
    */
-  const d = decideDigest(
-    { interests: 2, matches: 0, unread: 0 },
-    { interests: 3, matches: 0, unread: 0 },
-  );
+  const d = decideDigest({ interests: 2, matches: 0, unread: 0 }, none);
   assert.equal(d.send, false);
   assert.equal(d.reason, "nothing-new");
 });
 
+test("❗ an UNCHANGED total with a fresh arrival IS news", () => {
+  /*
+   * The case no arithmetic on a total can see, and the reason the decision is
+   * made on arrival time instead.
+   *
+   * Three were reported. One of the three left. A fourth, different person
+   * arrived. The total is three again -- unchanged, not increased -- and
+   * somebody is genuinely waiting. Both earlier versions of this function got
+   * this wrong; the SQL watermark is what fixes it, and this is the assertion
+   * that pins it.
+   */
+  const d = decideDigest({ interests: 3, matches: 0, unread: 0 }, { interests: 1, matches: 0, unread: 0 });
+  assert.equal(d.send, true);
+  assert.equal(d.reason, "new-activity");
+});
+
 test("a member whose activity dropped to zero gets nothing at all", () => {
-  const d = decideDigest(
-    { interests: 0, matches: 0, unread: 0 },
-    { interests: 5, matches: 2, unread: 1 },
-  );
+  const d = decideDigest({ interests: 0, matches: 0, unread: 0 }, none);
   assert.equal(d.send, false);
   assert.equal(d.reason, "no-activity");
 });
 
-test("never having been told is not the same as having been told zero", () => {
-  // A first-ever count of 1 must be news; a first-ever count of 0 must not.
-  assert.equal(decideDigest({ interests: 1, matches: 0, unread: 0 }, never).send, true);
-  assert.equal(decideDigest({ interests: 0, matches: 0, unread: 0 }, never).send, false);
-});
-
-test("a partially recorded history still works", () => {
-  // Old rows may carry nulls for a signal that did not exist when they were
-  // written. A null must read as "never told", not as zero-and-therefore-news
-  // for a count that is also zero.
-  const d = decideDigest({ interests: 2, matches: 0, unread: 0 }, {
-    interests: 2,
-    matches: null,
-    unread: null,
-  });
-  assert.equal(d.send, false, "a null on a signal that is zero is not an increase");
+test("nothing waiting beats anything fresh, and cannot happen anyway", () => {
+  // Defensive: fresh is a subset of the totals in SQL, so this combination is
+  // unreachable. If it ever arrives, "nothing is waiting" is the safe reading.
+  const d = decideDigest({ interests: 0, matches: 0, unread: 0 }, { interests: 2, matches: 0, unread: 0 });
+  assert.equal(d.send, false);
+  assert.equal(d.reason, "no-activity");
 });
 
 // ---------------------------------------------------------------------------
