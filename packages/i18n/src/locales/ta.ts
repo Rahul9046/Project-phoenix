@@ -431,6 +431,25 @@ export const ta: Translations = {
   },
 
   account: {
+    /*
+     * The one email Eraya sends that is not a sign-in link.
+     *
+     * Default off, and the wording has to carry that: a member reading this
+     * panel has not been emailed and is being offered something, not told
+     * about something already happening. `note` is the half that matters --
+     * somebody deciding whether to let a dating product into their inbox is
+     * really asking what a person looking over their shoulder would see.
+     */
+    notifications: {
+      title: "செயல்பாடு குறித்த மின்னஞ்சல்",
+      lede: "ஒரு நாளில் அதிகபட்சம் ஒரு மின்னஞ்சல் — ஒருவருக்கு உங்கள் மீது ஆர்வம் இருக்கும்போது அல்லது ஒரு செய்தி காத்திருக்கும்போது.",
+      note: "மின்னஞ்சலில் யார் என்பதை நாங்கள் ஒருபோதும் சொல்வதில்லை. பெயர்கள் இல்லை, புகைப்படங்கள் இல்லை, யாராவது உங்களுக்கு எழுதியதும் ஒருபோதும் இல்லை.",
+      toggleLabel: "இந்த மின்னஞ்சல்களை எனக்கு அனுப்பு",
+      on: "இயக்கம்",
+      off: "நிறுத்தம்",
+      saved: "சேமிக்கப்பட்டது.",
+      failed: "இது சேமிக்கப்படவில்லை. எதுவும் மாறவில்லை.",
+    },
     title: "உங்கள் கணக்கு",
     lede: "உங்களைப் பற்றி Eraya அறிந்த அனைத்தும், உங்கள் கையில் உள்ள அனைத்தும்.",
     profileTitle: "சுயவிவரம்",
@@ -525,6 +544,20 @@ export const ta: Translations = {
       relationshipLabel: "திருமண நிலை",
       relationshipDetail: "உங்களையும் மற்ற அனைவரையும் நம்பியே எடுக்கப்பட்டது. அதை உறுதிப்படுத்த எங்களிடம் வழி இல்லை.",
     },
+  },
+
+  /*
+   * The page an unsubscribe link lands on. Reachable with no session, which
+   * is the whole point -- the person who most wants out of an email is the
+   * one least likely to be signed in on the device reading it.
+   */
+  unsubscribe: {
+    title: "இந்த மின்னஞ்சல்களை நிறுத்து",
+    lede: "உங்கள் சுயவிவரத்தின் செயல்பாடு குறித்த தினசரி மின்னஞ்சல் இனி வராது. வேறு எதுவும் மாறாது, உங்கள் கணக்கு அப்படியே இருக்கும்.",
+    action: "இந்த மின்னஞ்சல்களை நிறுத்து",
+    doneTitle: "முடிந்தது",
+    doneBody: "இந்த மின்னஞ்சல்கள் இனி உங்களுக்கு வராது. வேண்டும்போது அமைப்புகளில் இருந்து மீண்டும் இயக்கிக்கொள்ளலாம்.",
+    back: "Eraya-வுக்குச் செல்",
   },
 
   errors: {

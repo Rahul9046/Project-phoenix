@@ -432,6 +432,25 @@ export const hi: Translations = {
   },
 
   account: {
+    /*
+     * The one email Eraya sends that is not a sign-in link.
+     *
+     * Default off, and the wording has to carry that: a member reading this
+     * panel has not been emailed and is being offered something, not told
+     * about something already happening. `note` is the half that matters --
+     * somebody deciding whether to let a dating product into their inbox is
+     * really asking what a person looking over their shoulder would see.
+     */
+    notifications: {
+      title: "गतिविधि के बारे में ईमेल",
+      lede: "दिन में अधिकतम एक ईमेल, जब कोई आपमें रुचि रखता हो या कोई संदेश आपका इंतज़ार कर रहा हो।",
+      note: "ईमेल में हम कभी नहीं बताते कि कौन। कोई नाम नहीं, कोई तस्वीर नहीं, और किसी ने आपको जो लिखा वह कभी नहीं।",
+      toggleLabel: "मुझे ये ईमेल भेजें",
+      on: "चालू",
+      off: "बंद",
+      saved: "सहेज लिया गया।",
+      failed: "यह सहेजा नहीं गया। कुछ भी नहीं बदला है।",
+    },
     title: "आपका खाता",
     lede: "Eraya आपके बारे में जो कुछ जानता है, और जो कुछ आपके हाथ में है।",
     profileTitle: "प्रोफ़ाइल",
@@ -526,6 +545,20 @@ export const hi: Translations = {
       relationshipLabel: "वैवाहिक स्थिति",
       relationshipDetail: "आप पर और बाकी सब पर भरोसा करके ली गई है। हमारे पास इसकी पुष्टि का कोई तरीका नहीं है।",
     },
+  },
+
+  /*
+   * The page an unsubscribe link lands on. Reachable with no session, which
+   * is the whole point -- the person who most wants out of an email is the
+   * one least likely to be signed in on the device reading it.
+   */
+  unsubscribe: {
+    title: "ये ईमेल बंद करें",
+    lede: "आपकी प्रोफ़ाइल की गतिविधि के बारे में रोज़ाना आने वाला ईमेल बंद हो जाएगा। बाकी कुछ नहीं बदलता, और आपका खाता वैसा ही रहता है।",
+    action: "ये ईमेल बंद करें",
+    doneTitle: "हो गया",
+    doneBody: "आपको ये ईमेल फिर नहीं मिलेंगे। जब चाहें, सेटिंग्स से इन्हें दोबारा चालू कर सकते हैं।",
+    back: "Eraya पर जाएँ",
   },
 
   errors: {

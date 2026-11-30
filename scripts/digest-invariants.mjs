@@ -1,0 +1,588 @@
+/**
+ * The activity-digest invariants that cannot be executed on this machine.
+ *
+ *   npm run digest:invariants
+ *
+ * There is no Docker here, so `20261130100100_activity_digest.sql` cannot be
+ * run, and no Deno, so the Edge Function cannot be type-checked. The decisions
+ * the worker makes are pure functions and are genuinely exercised -- 84 of them
+ * in `supabase/functions/_shared/digest*.test.ts` under `npm test`. What that
+ * leaves unexamined is the SQL, and the SQL is where consent, demonstration
+ * isolation, blocks, suspension and the one-send-per-day mutex actually live.
+ *
+ * So each check below resolves the *last* definition of a function, table or
+ * policy across the migrations in filename order -- which is what production
+ * runs, a later migration replacing an earlier one -- and asserts something
+ * structural about it: that a predicate is present, that a grant is absent,
+ * that a default is the closed one.
+ *
+ * ---------------------------------------------------------------------------
+ * What this is NOT
+ * ---------------------------------------------------------------------------
+ * Proof that the database behaves this way. The religion redirect trap and the
+ * dead drag handler are both in this repository's history precisely because
+ * every static check passed while the thing was broken. A check passing here
+ * means "the structure is right", never "the behaviour is verified".
+ *
+ * The two checks that earn the most are the parity ones. `interests_pending_for`
+ * carries the body `interests_received_count` used to have, and
+ * `member_profile_visible` names the three terms `member_profile` applies
+ * inline -- so a digest count and the badge a member sees when they arrive
+ * cannot disagree. Those are the assertions that would silently rot, and they
+ * are the ones a grep for a word could not establish.
+ *
+ * It needs no credentials, makes no network call, and writes nothing.
+ */
+
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = process.cwd();
+const DIR = "supabase/migrations";
+const DIGEST = "20261130100100_activity_digest.sql";
+
+const files = readdirSync(join(ROOT, DIR))
+  .filter((f) => f.endsWith(".sql"))
+  .sort();
+
+const sql = files.map((f) => ({ file: f, text: readFileSync(join(ROOT, DIR, f), "utf8") }));
+
+let passed = 0;
+const failures = [];
+
+function check(what, condition, detail = "") {
+  if (condition) {
+    passed += 1;
+    console.log(`  ok    ${what}`);
+  } else {
+    failures.push({ what, detail });
+    console.log(`  FAIL  ${what}`);
+    if (detail) console.log(`        ${detail}`);
+  }
+}
+
+function section(title) {
+  console.log(`\n${title}`);
+}
+
+const flat = (s) => s.replace(/\s+/g, " ").trim();
+
+/**
+ * The same, with SQL comments removed first.
+ *
+ * ❗ This is what the structural checks must use, and getting it wrong is not
+ * theoretical: four of these checks failed on first run because `flat()`
+ * collapses a `--` comment onto the line below it, so the comment's words read
+ * as part of the statement. "No email address column" failed against a table
+ * whose only mention of an email address is the comment explaining that there
+ * is not one.
+ *
+ * Block comments first, then line comments, then whitespace -- in that order,
+ * because a `--` inside a `/* *\/` block would otherwise eat the rest of the
+ * line including the block's own terminator.
+ */
+const strip = (s) =>
+  flat(
+    s
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .replace(/--[^\n]*/g, " "),
+  );
+
+/**
+ * The last body of a function, across every migration.
+ *
+ * ❗ The name must be followed by `(`. Without that, `public.member_profile`
+ * also matches `public.member_profile_visible` -- and since the latter is
+ * declared in a later migration it would win "the last definition", so the
+ * check comparing the two would have been comparing the new function with
+ * itself. It failed loudly only because the two happen to use different
+ * parameter names; had they matched, it would have passed while establishing
+ * nothing at all.
+ */
+function fn(name) {
+  let found = null;
+  for (const { file, text } of sql) {
+    const re = new RegExp(
+      `create or replace function ${name.replace(/[.()]/g, "\\$&")}\\s*\\([\\s\\S]*?\\n\\$\\$;`,
+      "g",
+    );
+    let m;
+    while ((m = re.exec(text)) !== null) found = { file, text: strip(m[0]) };
+  }
+  return found;
+}
+
+const digest = sql.find((s) => s.file === DIGEST);
+
+// ---------------------------------------------------------------------------
+section("The migration exists and is the newest");
+// ---------------------------------------------------------------------------
+
+check("20261130100100_activity_digest.sql is present", Boolean(digest));
+if (!digest) {
+  console.log("\nNothing else can be checked without it.");
+  process.exit(1);
+}
+check(
+  "it sorts after the content-moderation migration",
+  files.indexOf(DIGEST) > files.indexOf("20261127100100_content_moderation.sql"),
+  "so `db push` applies moderation first and the two never contend",
+);
+
+/* `d` keeps its comments: a few checks below look for literal inserted values
+   and are unaffected by them. `dflat` is stripped, because everything that
+   inspects a statement's shape has to be. */
+const d = digest.text;
+const dflat = strip(d);
+
+// ---------------------------------------------------------------------------
+section("Default closed: applying this must send nothing");
+// ---------------------------------------------------------------------------
+
+check(
+  "the kill switch is inserted as false",
+  /\('activity_digest_enabled', 'false'::jsonb\)/.test(d),
+  "a switch that must be turned off to be safe is on the day somebody forgets",
+);
+check(
+  "the consent default is inserted as false",
+  /\('activity_digest_default_optin', 'false'::jsonb\)/.test(d),
+  "registering is not consent to engagement email",
+);
+check(
+  "the scheduled job is created inactive",
+  /update cron\.job set active = false where jobname = 'activity-digest-daily'/.test(dflat),
+  "the schedule exists so enabling it is one statement, and fires nothing meanwhile",
+);
+check(
+  "the function url starts null",
+  /\('activity_digest_function_url', 'null'::jsonb\)/.test(d),
+  "a null url makes net.http_post fail rather than call something unintended",
+);
+check(
+  "nothing is inserted with on conflict do update",
+  !/on conflict \(key\) do update/.test(d),
+  "re-applying must never silently re-open a switch the owner shut",
+);
+
+// ---------------------------------------------------------------------------
+section("Consent has three states, and false is final");
+// ---------------------------------------------------------------------------
+
+check(
+  "activity_digest is nullable",
+  /activity_digest boolean,/.test(d) && !/activity_digest boolean not null/.test(d),
+  "null means never asked, which is not the same as declined",
+);
+
+const candidates = fn("public.activity_digest_candidates");
+check("activity_digest_candidates is defined", Boolean(candidates));
+const cand = candidates?.text ?? "";
+
+check(
+  "an explicit opt-in is always eligible",
+  /ns\.activity_digest is true/.test(cand),
+);
+check(
+  "a null preference defers to the configured default",
+  /ns\.activity_digest is null and default_optin\.on/.test(cand),
+);
+check(
+  "❗ an explicit false is reachable by no branch",
+  !/activity_digest is false/.test(cand) && !/activity_digest = false/.test(cand),
+  "the only two branches are `is true` and `is null and default`, so false is excluded by construction",
+);
+check(
+  "the consent default is read from ops_config, not hardcoded",
+  /key = 'activity_digest_default_optin'/.test(cand),
+);
+check(
+  "a member with no settings row cannot be emailed",
+  /ns\.unsubscribe_token is not null/.test(cand),
+  "no row means no token means no working unsubscribe link",
+);
+
+// ---------------------------------------------------------------------------
+section("Who is excluded, in SQL where a caller cannot forget");
+// ---------------------------------------------------------------------------
+
+check(
+  "demonstration accounts are excluded",
+  /p\.account_kind = 'member'/.test(cand),
+);
+check(
+  "accounts that never finished onboarding are excluded",
+  /p\.onboarding_stage = 'onboarding_completed'/.test(cand),
+);
+check(
+  "suspended accounts are excluded",
+  /p\.suspended_at is null/.test(cand),
+);
+check(
+  "a member already claimed today is excluded",
+  /not exists \( select 1 from public\.notification_deliveries d where d\.profile_id = e\.id and d\.kind = 'activity_digest' and d\.digest_date = today\.d \)/.test(
+    cand,
+  ),
+);
+check(
+  "❗ no email address is returned by the candidates query",
+  !/\bemail\b/.test(cand),
+  "a leak of this function's output must not be a leak of an address list",
+);
+check(
+  "the candidates query is service-role only",
+  /revoke execute on function public\.activity_digest_candidates\(integer\) from public, anon, authenticated;/.test(
+    dflat,
+  ),
+);
+
+// ---------------------------------------------------------------------------
+section("One implementation of each safety rule");
+// ---------------------------------------------------------------------------
+
+const pending = fn("public.interests_pending_for");
+const received = fn("public.interests_received_count");
+check("interests_pending_for is defined", Boolean(pending));
+check("interests_received_count is still defined", Boolean(received));
+
+check(
+  "❗ interests_received_count delegates rather than duplicating",
+  /select public\.interests_pending_for\( ?auth\.uid\(\) ?\);/.test(received?.text ?? ""),
+  "the badge and the email must be the same query, not two queries that agree today",
+);
+check(
+  "the delegation is the whole body",
+  (received?.text ?? "").split("select").length === 2,
+  "a second select here would be a second implementation",
+);
+
+/*
+ * The terms the parameterised version must still carry. These were the body of
+ * `interests_received_count` before this migration; if one goes missing, the
+ * digest would count an interest the member cannot see.
+ */
+const pendingText = pending?.text ?? "";
+for (const [what, re] of [
+  ["only positive interests are counted", /i\.kind = 'interested'/],
+  ["the sender must have finished onboarding", /p\.onboarding_stage = 'onboarding_completed'/],
+  ["demonstration isolation, via the one authority", /public\.accounts_may_meet\(p_member, i\.from_id\)/],
+  ["a suspended recipient is shown no count", /me\.id = p_member and me\.suspended_at is not null/],
+  ["a suspended sender is counted by nobody", /p\.suspended_at is null/],
+  ["an interest already answered is not counted", /mine\.from_id = p_member and mine\.to_id = i\.from_id/],
+  ["blocks are honoured in both directions", /b\.blocker_id = p_member and b\.blocked_id = i\.from_id/],
+]) {
+  check(`interests_pending_for: ${what}`, re.test(pendingText));
+}
+check(
+  "interests_pending_for takes a parameter and never calls auth.uid()",
+  !/auth\.uid\(\)/.test(pendingText),
+  "a worker has no session; an auth.uid() here would silently count nothing",
+);
+check(
+  "interests_pending_for is service-role only",
+  /revoke execute on function public\.interests_pending_for\(uuid\) from public, anon, authenticated;/.test(
+    dflat,
+  ),
+);
+
+// ---------------------------------------------------------------------------
+section("member_profile_visible carries exactly member_profile's terms");
+// ---------------------------------------------------------------------------
+
+const visible = fn("public.member_profile_visible");
+const profile = fn("public.member_profile");
+check("member_profile_visible is defined", Boolean(visible));
+check("member_profile is still defined somewhere", Boolean(profile));
+
+const vis = visible?.text ?? "";
+const prof = profile?.text ?? "";
+
+for (const [what, inVisible, inProfile] of [
+  [
+    "onboarding completed",
+    /p\.onboarding_stage = 'onboarding_completed'/,
+    /p\.onboarding_stage = 'onboarding_completed'/,
+  ],
+  ["same account kind", /public\.accounts_may_meet\(p_viewer, p\.id\)/, /public\.accounts_may_meet\(/],
+  ["no block in either direction", /member_blocks/, /member_blocks/],
+]) {
+  check(`both carry: ${what}`, inVisible.test(vis) && inProfile.test(prof));
+}
+
+check(
+  "❗ member_profile has gained no term member_profile_visible lacks",
+  (() => {
+    // `member_profile`'s WHERE clause, reduced to the predicates that decide
+    // visibility. If a new one appears, this fails and somebody has to decide
+    // whether the digest should honour it too.
+    const where = prof.slice(prof.indexOf("where p.id = member_id"));
+    const terms = (where.match(/and (?:not exists|public\.\w+|p\.\w+ =)/g) ?? []).length;
+    return terms === 3;
+  })(),
+  "member_profile applies three visibility terms; if that count changes, member_profile_visible must change with it",
+);
+
+check(
+  "member_profile_visible does not call auth.uid()",
+  !/auth\.uid\(\)/.test(vis),
+);
+
+const unread = fn("public.unread_conversations_for");
+check("unread_conversations_for is defined", Boolean(unread));
+const un = unread?.text ?? "";
+check(
+  "unread uses member_profile_visible rather than restating the rule",
+  /public\.member_profile_visible\(p_member, mine\.other_id\)/.test(un),
+);
+check(
+  "unread never counts the member's own message",
+  /latest\.sender_id <> p_member/.test(un),
+  "a sender is not waiting on themselves",
+);
+check(
+  "unread respects the caller's own read marker",
+  /mine\.my_read_at is null or latest\.created_at > mine\.my_read_at/.test(un),
+);
+check(
+  "unread counts conversations, not messages",
+  /select count\(\*\)::integer from mine/.test(un),
+  "a number that climbs with every message is a pressure gauge, not a signal",
+);
+check(
+  "an ended connection is not counted",
+  /c\.ended_at is null/.test(un),
+);
+
+const connections = fn("public.new_connections_for");
+check("new_connections_for is defined", Boolean(connections));
+const conn = connections?.text ?? "";
+check(
+  "❗ matches use the digest's own watermark, not connections_seen_at",
+  /c\.created_at > coalesce\(p_since/.test(conn) && !/connections_seen_at/.test(conn),
+  "reading the badge's watermark would make emailing and looking contaminate each other",
+);
+check(
+  "new matches respect visibility too",
+  /public\.member_profile_visible\(/.test(conn),
+);
+
+// ---------------------------------------------------------------------------
+section("One send per member per day, across processes");
+// ---------------------------------------------------------------------------
+
+check(
+  "❗ a unique index is the mutex",
+  /create unique index notification_deliveries_one_per_day on public\.notification_deliveries \(profile_id, kind, digest_date\);/.test(
+    dflat,
+  ),
+  "two workers both insert, one wins; a worker remembering would not hold across processes",
+);
+check(
+  "the claim is an insert that loses quietly",
+  /on conflict \(profile_id, kind, digest_date\) do nothing returning id;/.test(dflat),
+);
+check(
+  "a claim is recorded before anything is sent",
+  /values \( ?p_member, p_kind, \(now\(\) at time zone 'utc'\)::date, 'claimed', 0 ?\)/.test(dflat),
+  "the failure mode of a crash is then a visible stuck row, not a second email",
+);
+check(
+  "claimed rows count towards the cap as well as sent ones",
+  /d\.status in \('claimed', 'sent'\)/.test(dflat),
+  "assuming an unfinished claim consumed no provider capacity is the wrong direction for a limit protecting sign-in",
+);
+check(
+  "the day boundary is UTC everywhere, so two workers agree on 'today'",
+  (dflat.match(/\(now\(\) at time zone 'utc'\)::date/g) ?? []).length >= 3,
+);
+check(
+  "claim_digest_slot is service-role only",
+  /revoke execute on function public\.claim_digest_slot\(uuid, text\) from public, anon, authenticated;/.test(
+    dflat,
+  ),
+);
+
+// ---------------------------------------------------------------------------
+section("What the delivery record must not hold");
+// ---------------------------------------------------------------------------
+
+const table = dflat.slice(
+  dflat.indexOf("create table public.notification_deliveries"),
+  dflat.indexOf("comment on table public.notification_deliveries"),
+);
+check(
+  "❗ no email address column",
+  !/email/.test(table),
+  "the address is already in auth.users and does not need a second home that outlives the account differently",
+);
+check(
+  "❗ no subject, body or rendered copy",
+  !/\bsubject\b/.test(table) && !/\bbody\b/.test(table) && !/\bhtml\b/.test(table),
+  "storing the rendered email would make this a copy of members' activity history in prose",
+);
+check(
+  "the counts reported are stored, so unchanged activity is not reported twice",
+  /interests_notified integer/.test(table) &&
+    /matches_notified integer/.test(table) &&
+    /unread_notified integer/.test(table),
+);
+check(
+  "a failure reason is truncated rather than unbounded",
+  /failure_reason = left\(p_failure_reason, 200\)/.test(dflat),
+);
+check(
+  "deliveries cascade when the account goes",
+  /profile_id uuid not null references public\.profiles \(id\) on delete cascade/.test(table),
+);
+check(
+  "deliveries are not readable by any member",
+  /revoke all on public\.notification_deliveries from public, anon, authenticated;/.test(dflat),
+);
+check(
+  "deliveries have RLS on with no policy",
+  /alter table public\.notification_deliveries enable row level security;/.test(dflat) &&
+    !/create policy[^;]*on public\.notification_deliveries/.test(dflat),
+);
+
+// ---------------------------------------------------------------------------
+section("Settings: a member reaches their own row and nothing else");
+// ---------------------------------------------------------------------------
+
+check(
+  "settings cascade when the account goes",
+  /profile_id uuid primary key references public\.profiles \(id\) on delete cascade/.test(dflat),
+);
+check(
+  "RLS is on",
+  /alter table public\.notification_settings enable row level security;/.test(dflat),
+);
+for (const command of ["select", "insert", "update"]) {
+  check(
+    `a ${command} policy exists and is scoped to the caller`,
+    new RegExp(`for ${command} to authenticated [\\s\\S]{0,120}?profile_id = auth\\.uid\\(\\)`).test(
+      dflat,
+    ),
+  );
+}
+check(
+  "❗ the update policy has a with check as well as a using",
+  /for update to authenticated using \(profile_id = auth\.uid\(\)\) with check \(profile_id = auth\.uid\(\)\)/.test(
+    dflat,
+  ),
+  "a using clause alone governs which rows may be targeted, not what they may become",
+);
+check(
+  "❗ the unsubscribe token is not readable by the member",
+  /grant select \(profile_id, activity_digest, updated_at\) on public\.notification_settings to authenticated;/.test(
+    dflat,
+  ) && !/grant select[^;]*unsubscribe_token/.test(dflat),
+  "a token readable by a client ends up in a network log, a crash report and an analytics payload",
+);
+check(
+  "a member may write only the preference column",
+  /grant update \(activity_digest\) on public\.notification_settings to authenticated;/.test(dflat),
+);
+check(
+  "no delete grant",
+  !/grant[^;]*delete[^;]*notification_settings/.test(dflat),
+  "deleting the row would reset a member to 'never asked', which would make an unsubscribe undo itself",
+);
+check(
+  "the token is random and long",
+  /encode\(extensions\.gen_random_bytes\(32\), 'hex'\)/.test(dflat),
+);
+check(
+  "the token is unique",
+  /unsubscribe_token text not null unique/.test(dflat),
+);
+check(
+  "the backfill manufactures no consent",
+  /insert into public\.notification_settings \(profile_id\) select p\.id from public\.profiles p on conflict \(profile_id\) do nothing;/.test(
+    dflat,
+  ),
+  "a row and a token, with activity_digest left null -- nobody has been asked",
+);
+
+// ---------------------------------------------------------------------------
+section("Unsubscribing without a session");
+// ---------------------------------------------------------------------------
+
+const unsub = fn("public.unsubscribe_by_token");
+check("unsubscribe_by_token is defined", Boolean(unsub));
+const u = unsub?.text ?? "";
+check(
+  "it can only set the preference to false",
+  /set activity_digest = false/.test(u) && !/activity_digest = true/.test(u),
+  "one-way: coming back is done from the preferences screen, where consent can actually be established",
+);
+check(
+  "❗ it answers the same way for an unknown token",
+  /return true;/.test(u) && !/return false/.test(u),
+  "a distinguishable answer turns the link into an oracle for testing whether an account exists",
+);
+check(
+  "it rejects a short token without touching anything",
+  /length\(btrim\(p_token\)\) < 32/.test(u),
+);
+check(
+  "it is not callable by anon or authenticated",
+  /revoke execute on function public\.unsubscribe_by_token\(text\) from public, anon, authenticated;/.test(
+    dflat,
+  ),
+  "the service-role web route presents the token; the capability is the token, not the role",
+);
+
+// ---------------------------------------------------------------------------
+section("Scheduling");
+// ---------------------------------------------------------------------------
+
+check("pg_cron is installed", /create extension if not exists pg_cron/.test(d));
+check("pg_net is installed", /create extension if not exists pg_net/.test(d));
+check(
+  "the job runs once a day, not more",
+  /'30 2 \* \* \*'/.test(d),
+  "02:30 UTC is 08:00 IST",
+);
+check(
+  "❗ the scheduler authenticates with a shared secret, not the service-role key",
+  /'x-digest-secret'/.test(d) && !/service_role_key/.test(d),
+  "the scheduler must prove it is the scheduler; it does not need to be omnipotent",
+);
+check(
+  "the secret comes from Vault",
+  /vault\.decrypted_secrets where name = 'ACTIVITY_DIGEST_CRON_SECRET'/.test(dflat),
+);
+check(
+  "a missing secret sends an empty header, which the function refuses",
+  /coalesce\(\(select decrypted_secret from vault\.decrypted_secrets where name = 'ACTIVITY_DIGEST_CRON_SECRET'\), ''\)/.test(
+    dflat,
+  ),
+);
+
+// ---------------------------------------------------------------------------
+section("The deferred payment migration is still deferred");
+// ---------------------------------------------------------------------------
+
+check(
+  "this migration says nothing about payments",
+  !/payment|razorpay|subscription|premium/i.test(d),
+);
+check(
+  "the payment migration is untouched and still present",
+  files.includes("20261125110100_payment_mode_and_commercial_gate.sql"),
+);
+
+// ---------------------------------------------------------------------------
+console.log("");
+if (failures.length === 0) {
+  console.log(`${passed} of ${passed} invariants hold.`);
+  console.log("");
+  console.log("Structural only. These execute nothing. The decisions the worker");
+  console.log("makes are exercised for real by `npm test`; the SQL below them");
+  console.log("needs Docker, which this machine does not have.");
+  process.exit(0);
+}
+
+console.log(`${passed} held, ${failures.length} FAILED:`);
+for (const f of failures) console.log(`  - ${f.what}${f.detail ? ` (${f.detail})` : ""}`);
+process.exit(1);

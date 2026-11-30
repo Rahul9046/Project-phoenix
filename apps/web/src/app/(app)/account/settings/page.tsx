@@ -1,4 +1,6 @@
 import { DeleteAccount } from "@/features/account/DeleteAccount";
+import { NotificationPreference } from "@/features/account/NotificationPreference";
+import { readDigestPreference } from "@/features/account/notifications";
 import { AppPage, DetailRow, Panel } from "@/features/app-shell/AppPage";
 import { authRoutes } from "@/features/auth/flow";
 import { loadAuthSession } from "@/features/auth/load-session";
@@ -9,10 +11,11 @@ import { Button } from "@/shared/ui/Button";
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const [session, t, locale] = await Promise.all([
+  const [session, t, locale, digest] = await Promise.all([
     loadAuthSession(),
     getT(),
     getLocale(),
+    readDigestPreference(),
   ]);
 
   /*
@@ -56,6 +59,16 @@ export default async function SettingsPage() {
           <div className="mt-4">
             <LanguagePicker />
           </div>
+        </Panel>
+
+        {/*
+          Below language and above sign-out, because it is a preference and not
+          an account action. Default off: a member who has never been asked
+          sees neither option selected, which is the honest rendering of a
+          decision nobody has made. See NotificationPreference.
+        */}
+        <Panel title={t("account.notifications.title")}>
+          <NotificationPreference current={digest} />
         </Panel>
 
         <Panel>

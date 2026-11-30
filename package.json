@@ -57,6 +57,7 @@
     "demonstration:local": "node scripts/local-demonstration.mjs",
     "demonstration:local:concurrency": "node --no-warnings scripts/demonstration-concurrency-check.mjs",
     "demonstration:local:mutations": "node scripts/demonstration-mutation-check.mjs",
-    "conversion:local": "node --no-warnings scripts/conversion-safeguards-check.mjs"
+    "conversion:local": "node --no-warnings scripts/conversion-safeguards-check.mjs",
+    "digest:invariants": "node scripts/digest-invariants.mjs"
   }
 }

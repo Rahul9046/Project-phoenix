@@ -169,6 +169,75 @@ should have met it before they agreed to help rather than afterwards.
   a moderation attribution is a question for whoever advises on it, not one to
   settle in a schema comment.
 
+## The member notice — DRAFTED, NOT SENT
+
+The policy's `changes` section promises to *"update the date on this page and,
+where the change is significant, tell members directly."* The date is updated
+and live on eraya.app as of 2026-11-30. **The direct telling has not happened**,
+and it is the owner's to send.
+
+### What the notice has to get right
+
+**It is not an apology and not an alarm.** Nothing was done wrongly and nothing
+members did is affected. One clause was added to describe a record that will
+exist when photograph review goes live, and the honest framing is "here is what
+changed and where to read it", not "please review our updated terms" — which is
+the phrasing everybody has learnt to delete unread.
+
+**It must not imply re-acceptance.** There is no re-acceptance gate and none can
+be built without new code, so a line like "by continuing you accept" would be
+describing a mechanism that does not exist. The 76 accounts holding
+`2026-09-16` keep it.
+
+**It must not be the first time a moderator hears this.** Anybody added to
+`ops_config.moderation_admins` should meet the clause before agreeing to help,
+not in a broadcast afterwards.
+
+### Draft, for the owner to accept, reword or reject
+
+> **Subject:** A small update to Eraya's Privacy Policy
+>
+> Hello,
+>
+> We have added one line to Eraya's Privacy Policy, and we would rather tell you
+> about it than let you find it.
+>
+> Eraya is introducing review of profile photographs before they become visible
+> to other members. When somebody reviews a photograph, we keep a record of what
+> was decided, when, and which account decided it — and we keep that record even
+> if that person later deletes their account, for the same reason we already keep
+> safety reports: a decision about whether something was allowed has to remain
+> checkable afterwards.
+>
+> This only ever concerns someone who reviews photographs on Eraya's behalf. If
+> that is not you, nothing about your account, your profile or your information
+> changes.
+>
+> You can read the clause under "Keeping and deleting your information" at
+> https://eraya.app/privacy. The policy is dated 30 November 2026.
+>
+> Nothing is required of you, and there is nothing to agree to.
+>
+> — Eraya
+> support@eraya.app
+
+### Practicalities
+
+**English only, and say so.** The policy is English-only and governs in
+English — `packages/legal`'s header explains why, and a machine-translated
+privacy notice reads exactly like a reviewed one to the person relying on it.
+
+**Send it by hand.** 95 recipients is a morning's work in the Resend dashboard
+or an email client, and the activity-digest machinery in
+`20261130100100_activity_digest.sql` is deliberately **not** the vehicle: that
+is an opt-in engagement channel, nobody has opted in, and using it to deliver a
+policy notice would be exactly the conflation of service and marketing mail the
+consent model exists to avoid.
+
+**It can be folded into the Stage 5B.2 member announcement**, which is drafted
+and also unsent. One email is better than two, provided the policy line is not
+buried under the release notes.
+
 ## Sequencing
 
 | | |
