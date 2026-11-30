@@ -431,6 +431,37 @@ export const te: Translations = {
   },
 
   account: {
+    /*
+     * The one email Eraya sends that is not a sign-in link.
+     *
+     * Default off, and the wording has to carry that: a member reading this
+     * panel has not been emailed and is being offered something, not told
+     * about something already happening. `note` is the half that matters --
+     * somebody deciding whether to let a dating product into their inbox is
+     * really asking what a person looking over their shoulder would see.
+     */
+    notifications: {
+      /*
+       * The prompt, asked once. Two buttons and neither preselected -- a
+       * default would be a suggestion the member has to notice in order to
+       * disagree with, and the suggestion would be "yes, email me".
+       */
+      promptTitle: "ఏదైనా జరిగినప్పుడు మేము మీకు ఇమెయిల్ చేయాలా?",
+      promptBody: "రోజుకు గరిష్ఠంగా ఒక ఇమెయిల్ — ఎవరికైనా మీపై ఆసక్తి ఉన్నప్పుడు, కొత్త అనుబంధం ఏర్పడినప్పుడు, లేదా ఒక సందేశం ఎదురు చూస్తున్నప్పుడు.",
+      promptAccept: "అవును, ఇమెయిల్ చేయండి",
+      promptDecline: "వద్దు, ధన్యవాదాలు",
+      promptDismiss: "మూసివేయండి",
+      promptThanks: "మేము మీకు తెలియజేస్తాము. మీకు కావలసినప్పుడు సెట్టింగ్‌లలో మార్చుకోవచ్చు.",
+      promptDeclined: "కార్యకలాపాల గురించి మేము మీకు ఇమెయిల్ చేయము. మీకు కావలసినప్పుడు సెట్టింగ్‌లలో మార్చుకోవచ్చు.",
+      title: "కార్యకలాపాల గురించి ఇమెయిల్",
+      lede: "రోజుకు గరిష్ఠంగా ఒక ఇమెయిల్ — ఎవరికైనా మీపై ఆసక్తి ఉన్నప్పుడు లేదా ఒక సందేశం ఎదురు చూస్తున్నప్పుడు.",
+      note: "ఇమెయిల్‌లో ఎవరో అని మేము ఎప్పుడూ చెప్పము. పేర్లు లేవు, ఛాయాచిత్రాలు లేవు, ఎవరైనా మీకు రాసినది ఎప్పుడూ లేదు.",
+      toggleLabel: "ఈ ఇమెయిల్‌లను నాకు పంపండి",
+      on: "ఆన్",
+      off: "ఆఫ్",
+      saved: "భద్రపరచబడింది.",
+      failed: "ఇది భద్రపరచబడలేదు. ఏదీ మారలేదు.",
+    },
     title: "మీ ఖాతా",
     lede: "మీ గురించి Eraya కి తెలిసినదంతా, మీ చేతిలో ఉన్నదంతా.",
     profileTitle: "ప్రొఫైల్",
@@ -525,6 +556,20 @@ export const te: Translations = {
       relationshipLabel: "వైవాహిక స్థితి",
       relationshipDetail: "మీపైనా మిగతా అందరిపైనా నమ్మకంతోనే తీసుకున్నది. దాన్ని నిర్ధారించే మార్గం మాకు లేదు.",
     },
+  },
+
+  /*
+   * The page an unsubscribe link lands on. Reachable with no session, which
+   * is the whole point -- the person who most wants out of an email is the
+   * one least likely to be signed in on the device reading it.
+   */
+  unsubscribe: {
+    title: "ఈ ఇమెయిల్‌లను ఆపండి",
+    lede: "మీ ప్రొఫైల్‌లో జరిగే విషయాల గురించి రోజువారీ ఇమెయిల్ ఇకపై రాదు. మరేదీ మారదు, మీ ఖాతా అలాగే ఉంటుంది.",
+    action: "ఈ ఇమెయిల్‌లను ఆపండి",
+    doneTitle: "పూర్తయింది",
+    doneBody: "ఈ ఇమెయిల్‌లు మీకు ఇకపై రావు. మీకు కావలసినప్పుడు సెట్టింగ్‌ల నుండి తిరిగి ఆన్ చేసుకోవచ్చు.",
+    back: "Eraya కి వెళ్లండి",
   },
 
   errors: {

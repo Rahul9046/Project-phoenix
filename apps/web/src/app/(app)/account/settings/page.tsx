@@ -1,4 +1,6 @@
 import { DeleteAccount } from "@/features/account/DeleteAccount";
+import { NotificationPreference } from "@/features/account/NotificationPreference";
+import { readDigestSettings } from "@/features/account/notifications";
 import { AppPage, DetailRow, Panel } from "@/features/app-shell/AppPage";
 import { authRoutes } from "@/features/auth/flow";
 import { loadAuthSession } from "@/features/auth/load-session";
@@ -9,10 +11,11 @@ import { Button } from "@/shared/ui/Button";
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const [session, t, locale] = await Promise.all([
+  const [session, t, locale, digest] = await Promise.all([
     loadAuthSession(),
     getT(),
     getLocale(),
+    readDigestSettings(),
   ]);
 
   /*
@@ -57,6 +60,25 @@ export default async function SettingsPage() {
             <LanguagePicker />
           </div>
         </Panel>
+
+        {/*
+          Below language and above sign-out, because it is a preference and not
+          an account action. Default off: a member who has never been asked sees
+          neither option selected, which is the honest rendering of a decision
+          nobody has made. See NotificationPreference.
+
+          ❗ Absent entirely when `available` is false, which is the window
+          between this merging -- and deploying -- and the migration being
+          applied. Rendering the panel then would put a live control on the page
+          whose buttons cannot write: a member would press it, nothing would
+          happen, and the product would look broken for a reason they could not
+          guess. Measured against a 71-migration local stack, not assumed.
+        */}
+        {digest.available ? (
+          <Panel title={t("account.notifications.title")}>
+            <NotificationPreference current={digest.preference} />
+          </Panel>
+        ) : null}
 
         <Panel>
           <div className="flex flex-wrap items-center justify-between gap-4">

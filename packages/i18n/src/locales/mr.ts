@@ -431,6 +431,37 @@ export const mr: Translations = {
   },
 
   account: {
+    /*
+     * The one email Eraya sends that is not a sign-in link.
+     *
+     * Default off, and the wording has to carry that: a member reading this
+     * panel has not been emailed and is being offered something, not told
+     * about something already happening. `note` is the half that matters --
+     * somebody deciding whether to let a dating product into their inbox is
+     * really asking what a person looking over their shoulder would see.
+     */
+    notifications: {
+      /*
+       * The prompt, asked once. Two buttons and neither preselected -- a
+       * default would be a suggestion the member has to notice in order to
+       * disagree with, and the suggestion would be "yes, email me".
+       */
+      promptTitle: "काही घडल्यास आम्ही तुम्हाला ईमेल करू का?",
+      promptBody: "दिवसातून जास्तीत जास्त एक ईमेल — जेव्हा कोणाला तुमच्यात रुची असेल, नवीन नाते जुळेल, किंवा एखादा संदेश वाट पाहत असेल.",
+      promptAccept: "हो, ईमेल करा",
+      promptDecline: "नको, धन्यवाद",
+      promptDismiss: "बंद करा",
+      promptThanks: "आम्ही तुम्हाला कळवू. तुम्हाला हवे तेव्हा सेटिंग्जमध्ये हे बदलू शकता.",
+      promptDeclined: "आम्ही तुम्हाला घडामोडींबद्दल ईमेल करणार नाही. तुम्हाला हवे तेव्हा सेटिंग्जमध्ये हे बदलू शकता.",
+      title: "घडामोडींबद्दल ईमेल",
+      lede: "दिवसातून जास्तीत जास्त एक ईमेल, जेव्हा कोणाला तुमच्यात रुची असेल किंवा एखादा संदेश वाट पाहत असेल.",
+      note: "ईमेलमध्ये आम्ही कोण हे कधीही सांगत नाही. नावे नाहीत, छायाचित्रे नाहीत, आणि कोणी तुम्हाला लिहिलेले कधीही नाही.",
+      toggleLabel: "मला हे ईमेल पाठवा",
+      on: "चालू",
+      off: "बंद",
+      saved: "जतन केले.",
+      failed: "हे जतन झाले नाही. काहीही बदललेले नाही.",
+    },
     title: "तुमचे खाते",
     lede: "Eraya ला तुमच्याबद्दल जे काही माहीत आहे, आणि जे काही तुमच्या हातात आहे.",
     profileTitle: "प्रोफाइल",
@@ -525,6 +556,20 @@ export const mr: Translations = {
       relationshipLabel: "वैवाहिक स्थिती",
       relationshipDetail: "तुमच्यावर आणि बाकी सर्वांवर विश्वास ठेवून घेतलेली. तिची खात्री करण्याचा आमच्याकडे कोणताही मार्ग नाही.",
     },
+  },
+
+  /*
+   * The page an unsubscribe link lands on. Reachable with no session, which
+   * is the whole point -- the person who most wants out of an email is the
+   * one least likely to be signed in on the device reading it.
+   */
+  unsubscribe: {
+    title: "हे ईमेल थांबवा",
+    lede: "तुमच्या प्रोफाइलवरील घडामोडींबद्दलचा रोजचा ईमेल थांबेल. बाकी काहीही बदलत नाही, आणि तुमचे खाते तसेच राहते.",
+    action: "हे ईमेल थांबवा",
+    doneTitle: "झाले",
+    doneBody: "तुम्हाला हे ईमेल पुन्हा मिळणार नाहीत. तुम्हाला हवे तेव्हा सेटिंग्जमधून ते पुन्हा चालू करू शकता.",
+    back: "Eraya वर जा",
   },
 
   errors: {

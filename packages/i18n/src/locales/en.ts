@@ -629,6 +629,37 @@ export const en = {
   },
 
   account: {
+    /*
+     * The one email Eraya sends that is not a sign-in link.
+     *
+     * Default off, and the wording has to carry that: a member reading this
+     * panel has not been emailed and is being offered something, not told
+     * about something already happening. `note` is the half that matters --
+     * somebody deciding whether to let a dating product into their inbox is
+     * really asking what a person looking over their shoulder would see.
+     */
+    notifications: {
+      /*
+       * The prompt, asked once. Two buttons and neither preselected -- a
+       * default would be a suggestion the member has to notice in order to
+       * disagree with, and the suggestion would be "yes, email me".
+       */
+      promptTitle: "Shall we email you when something happens?",
+      promptBody: "One email a day at most, when somebody is interested in you, you have a new connection, or a message is waiting.",
+      promptAccept: "Yes, email me",
+      promptDecline: "No thanks",
+      promptDismiss: "Close",
+      promptThanks: "We'll let you know. You can change this in Settings whenever you like.",
+      promptDeclined: "We won't email you about activity. You can change this in Settings whenever you like.",
+      title: "Email about activity",
+      lede: "One email a day at most, when somebody is interested in you or a message is waiting.",
+      note: "We never say who, in an email. No names, no photographs, and never anything anybody wrote to you.",
+      toggleLabel: "Send me these emails",
+      on: "On",
+      off: "Off",
+      saved: "Saved.",
+      failed: "That did not save. Nothing has changed.",
+    },
     title: "Your account",
     lede: "Everything Eraya knows about you, and everything you control.",
     profileTitle: "Profile",
@@ -750,6 +781,20 @@ export const en = {
       relationshipLabel: "Relationship status",
       relationshipDetail: "Taken on trust, from you and from everyone else. There is no way for us to confirm it.",
     },
+  },
+
+  /*
+   * The page an unsubscribe link lands on. Reachable with no session, which
+   * is the whole point -- the person who most wants out of an email is the
+   * one least likely to be signed in on the device reading it.
+   */
+  unsubscribe: {
+    title: "Stop these emails",
+    lede: "You will stop receiving the daily email about activity on your profile. Nothing else changes, and your account is untouched.",
+    action: "Stop these emails",
+    doneTitle: "Done",
+    doneBody: "You will not receive these emails again. You can turn them back on from Settings whenever you like.",
+    back: "Go to Eraya",
   },
 
   errors: {

@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { greetingKey } from "@eraya/i18n";
 
+import { DigestOptInPrompt } from "@/features/account/DigestOptInPrompt";
 import { getT } from "@/features/i18n/server";
 import { appRoutes } from "@/features/app-shell/nav";
 import { loadAuthSession } from "@/features/auth/load-session";
@@ -64,6 +65,18 @@ export default async function HomePage() {
       <p className="mt-3 text-lg leading-relaxed text-ink-muted">{t("home.lede")}</p>
 
       <div className="mt-12 grid gap-12">
+        {/*
+          Above the interest card, because it is the thing that would have told
+          them about the interest card. It renders nothing at all unless this
+          member has never answered and never dismissed it -- and nothing when
+          the migration is not yet applied -- so for almost everybody, almost
+          always, this line adds no markup. See DigestOptInPrompt.
+
+          A card in the flow, not an overlay: no modal, no focus trap, nothing
+          to get past. Ignoring it is a supported outcome.
+        */}
+        <DigestOptInPrompt />
+
         {/* --- Interest received -----------------------------------------
             First on the page, because it is the only item here that is news.
             Everything below is available whenever they look; this one changed

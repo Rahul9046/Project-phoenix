@@ -587,6 +587,76 @@ export type Database = {
           },
         ]
       }
+      notification_deliveries: {
+        Row: {
+          attempts: number
+          claimed_at: string
+          completed_at: string | null
+          digest_date: string
+          failure_reason: string | null
+          id: number
+          interests_notified: number | null
+          kind: string
+          matches_notified: number | null
+          profile_id: string
+          provider_message_id: string | null
+          status: string
+          unread_notified: number | null
+        }
+        Insert: {
+          attempts?: number
+          claimed_at?: string
+          completed_at?: string | null
+          digest_date: string
+          failure_reason?: string | null
+          id?: never
+          interests_notified?: number | null
+          kind: string
+          matches_notified?: number | null
+          profile_id: string
+          provider_message_id?: string | null
+          status?: string
+          unread_notified?: number | null
+        }
+        Update: {
+          attempts?: number
+          claimed_at?: string
+          completed_at?: string | null
+          digest_date?: string
+          failure_reason?: string | null
+          id?: never
+          interests_notified?: number | null
+          kind?: string
+          matches_notified?: number | null
+          profile_id?: string
+          provider_message_id?: string | null
+          status?: string
+          unread_notified?: number | null
+        }
+        Relationships: []
+      }
+      notification_settings: {
+        Row: {
+          activity_digest: boolean | null
+          digest_prompt_dismissed_at: string | null
+          moderation_reminder: boolean | null
+          profile_id: string
+          updated_at: string
+        }
+        Insert: {
+          activity_digest?: boolean | null
+          digest_prompt_dismissed_at?: string | null
+          profile_id: string
+          updated_at?: string
+        }
+        Update: {
+          activity_digest?: boolean | null
+          digest_prompt_dismissed_at?: string | null
+          profile_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       ops_config: {
         Row: {
           key: string
@@ -1487,6 +1557,9 @@ export type Database = {
       }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
+      dismiss_digest_prompt: { Args: never; Returns: undefined }
+      set_activity_digest: { Args: { p_wanted: boolean }; Returns: undefined }
+      unsubscribe_by_token: { Args: { p_token: string }; Returns: boolean }
       visible_photo_count: { Args: { member: string }; Returns: number }
       visible_photo_path: { Args: { member: string }; Returns: string }
     }

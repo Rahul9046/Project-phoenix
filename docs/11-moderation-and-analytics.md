@@ -293,6 +293,109 @@ arrives anywhere.
    website has done the same since the moderation work merged. Neither needs a
    rebuild.
 
+### The owner's minimum daily duty, once moderation is on
+
+Not a target, a floor. Below this, switching moderation on makes the product
+worse than leaving it off: a member uploads a photograph, is told it is waiting,
+and nothing happens.
+
+**Every day, once:**
+
+1. **Open https://eraya.app/admin/photos.** There is no notification — see
+   below. If nobody opens the page, nothing is reviewed.
+2. **Clear the "Waiting" view.** These are photographs uploaded since moderation
+   began, invisible to everybody but their owner. **This is the one that has a
+   person waiting on it.** At present volume — 61 registrations in the last
+   seven days, 45% of members with a photograph — expect single digits.
+3. **Glance at https://eraya.app/admin/reports.** Child-safety reports come
+   first; `docs/17-child-safety.md` §6 has the order.
+
+**Not daily, and deliberately not:** the "Not yet reviewed" view. That is the
+57-photograph grandfathered backlog, and those photographs are **already
+visible**. They carry no deadline and no member is waiting on them. Working
+through them at any pace is fine; letting them crowd out the Waiting view is
+not.
+
+**If a day is going to be missed**, shut moderation off rather than let a queue
+build — see the rollback section below. A photograph invisible for a day is a
+small disappointment; invisible for a week with no explanation is a member
+concluding the product is broken.
+
+### A moderator email digest — assessed, not built
+
+Worth doing, and cheap now, because the activity-digest work in
+`20261130100100_activity_digest.sql` built everything it would need. **It is
+deliberately not in that migration**, because moderation is not switched on and
+a notification about an empty queue is noise.
+
+**What it would reuse, with no new infrastructure:** `notification_deliveries`
+and its one-per-day unique index (the `kind` column is text precisely so a
+second notification needs no type migration), `claim_digest_slot`,
+`finish_digest_delivery`, `digest_sent_counts`, the budget arithmetic in
+`_shared/digest.ts`, the `pg_cron` + `pg_net` schedule, and the shared-secret
+authentication. `photo_queue_health()` already exists and already computes
+exactly the number such an email would carry.
+
+**What it would need:** one `kind` value (`'moderation_queue'`), one candidate
+query over `ops_config.moderation_admins` rather than over members, and a
+handful of strings. **English only** — the moderator roster is the operator, and
+inventing five translations for an internal email would be the inaccuracy
+`packages/legal`'s header warns about.
+
+**What it must not do**, and this is the half worth writing down: it must not
+carry a photograph, a member's name, or a thumbnail. An email saying *"4
+photographs are waiting, the oldest for 2 days"* with a link to
+`/admin/photos` is the whole product. Anything more turns an operational
+reminder into a copy of the queue in somebody's inbox, which is a far more
+sensitive object — and the signed URLs the dashboard uses expire in five
+minutes precisely so that a copy cannot escape.
+
+**Effort:** well under a day on top of what exists. **Cost: ₹0** — it is one
+more recipient per day against an allowance measured in thousands.
+
+**Recommendation:** build it in the same change that switches moderation on, not
+before. Until then, the daily duty above is the mechanism, and it depends on a
+person remembering.
+
+### ❗ Removing a moderator is not rolling back moderation
+
+These are different operations with different blast radii, and confusing them at
+2am is how a photograph queue ends up frozen with members waiting on it.
+
+| | Emptying `moderation_admins` | Rolling back enforcement |
+| --- | --- | --- |
+| What it does | Nobody can open either dashboard | Photographs stop being withheld |
+| Pending photographs | **stay pending, stay invisible, for ever** | become visible |
+| New uploads | still land as `pending`, still invisible | visible immediately |
+| Takes | one `update` | a migration or a dump restore |
+| Reversible | yes, instantly | not cleanly |
+
+**Emptying the allowlist makes things worse, not safer.** Enforcement lives in
+the storage read policy and `photo_is_publishable()`, not in who can sign in to
+review. Remove the reviewers and you have kept every consequence of moderation
+and removed the only thing that resolves it — a queue nobody can clear, growing,
+with a real person behind each row.
+
+Use it for what it is for: revoking one individual's access, promptly, without a
+deploy.
+
+**Actually rolling back enforcement**, if it ever has to happen:
+
+1. The honest option is **forward**: mark the pending backlog `grandfathered` as
+   the service role, which makes those photographs visible and records honestly
+   that nobody reviewed them. The schema already carries that state for exactly
+   this shape of problem, and it keeps the audit trail truthful.
+2. The migration is additive — new types, new columns, a replaced storage policy
+   — so there is no `down`. Reverting the policy means writing a new migration
+   that restores the previous one, which is a deliberate change and not an
+   undo.
+3. `supabase db dump --linked`, taken before applying, is the only true
+   rollback. Take it.
+
+Shutting the till and shutting moderation are not comparable: a payment gate can
+be closed with an environment variable because no member is mid-transaction for
+days. A photograph queue has people in it.
+
 **❗ The older-Android limitation, stated plainly**
 
 A member still on **v0.1.4 or earlier** uploads a photograph, sees it in their

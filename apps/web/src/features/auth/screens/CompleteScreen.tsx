@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { DigestOptInPrompt } from "@/features/account/DigestOptInPrompt";
 import { AuthLayout } from "@/features/auth/components/AuthLayout";
 import { AuthLoading } from "@/features/auth/components/AuthLoading";
 import { StartOverLink } from "@/features/auth/components/StartOverLink";
@@ -90,6 +91,20 @@ function Complete({ firstName }: { firstName: string | null }) {
         <p className="mx-auto mt-5 max-w-md text-lg leading-relaxed text-ink-muted">
           {t("onboarding.complete.lede")}
         </p>
+      </div>
+
+      {/*
+        Asked here because this is the moment it is about to matter: the next
+        thing that happens to this account is somebody expressing interest in
+        it, and until now there was no way to say so.
+
+        Below the welcome and above the buttons, so it is read rather than
+        skipped past -- and it renders nothing at all if they have answered
+        before, dismissed it before, or the migration is not yet applied. It
+        never blocks: the buttons below work whether or not it is answered.
+      */}
+      <div className="mt-10">
+        <DigestOptInPrompt />
       </div>
 
       {/*

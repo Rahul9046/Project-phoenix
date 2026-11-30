@@ -431,6 +431,37 @@ export const bn: Translations = {
   },
 
   account: {
+    /*
+     * The one email Eraya sends that is not a sign-in link.
+     *
+     * Default off, and the wording has to carry that: a member reading this
+     * panel has not been emailed and is being offered something, not told
+     * about something already happening. `note` is the half that matters --
+     * somebody deciding whether to let a dating product into their inbox is
+     * really asking what a person looking over their shoulder would see.
+     */
+    notifications: {
+      /*
+       * The prompt, asked once. Two buttons and neither preselected -- a
+       * default would be a suggestion the member has to notice in order to
+       * disagree with, and the suggestion would be "yes, email me".
+       */
+      promptTitle: "কিছু ঘটলে আমরা আপনাকে ইমেল করব?",
+      promptBody: "দিনে সর্বাধিক একটি ইমেল — যখন কেউ আপনার প্রতি আগ্রহী, একটি নতুন যোগাযোগ হয়, বা কোনও বার্তা অপেক্ষা করছে।",
+      promptAccept: "হ্যাঁ, ইমেল করুন",
+      promptDecline: "না, ধন্যবাদ",
+      promptDismiss: "বন্ধ করুন",
+      promptThanks: "আমরা আপনাকে জানাব। যখন খুশি সেটিংসে এটি বদলাতে পারেন।",
+      promptDeclined: "আমরা আপনাকে কার্যকলাপ সম্পর্কে ইমেল করব না। যখন খুশি সেটিংসে এটি বদলাতে পারেন।",
+      title: "কার্যকলাপ সম্পর্কে ইমেল",
+      lede: "দিনে সর্বাধিক একটি ইমেল, যখন কেউ আপনার প্রতি আগ্রহী বা কোনও বার্তা অপেক্ষা করছে।",
+      note: "ইমেলে আমরা কখনও বলি না কে। কোনও নাম নয়, কোনও ছবি নয়, এবং কেউ আপনাকে যা লিখেছে তা কখনও নয়।",
+      toggleLabel: "আমাকে এই ইমেলগুলি পাঠান",
+      on: "চালু",
+      off: "বন্ধ",
+      saved: "সংরক্ষিত হয়েছে।",
+      failed: "এটি সংরক্ষিত হয়নি। কিছুই বদলায়নি।",
+    },
     title: "আপনার অ্যাকাউন্ট",
     lede: "Eraya আপনার সম্পর্কে যা যা জানে, আর যা যা আপনার হাতে।",
     profileTitle: "প্রোফাইল",
@@ -525,6 +556,20 @@ export const bn: Translations = {
       relationshipLabel: "সম্পর্কের অবস্থা",
       relationshipDetail: "আপনার এবং বাকি সবার কথার উপর ভরসা করেই নেওয়া। এটি নিশ্চিত করার কোনও উপায় আমাদের নেই।",
     },
+  },
+
+  /*
+   * The page an unsubscribe link lands on. Reachable with no session, which
+   * is the whole point -- the person who most wants out of an email is the
+   * one least likely to be signed in on the device reading it.
+   */
+  unsubscribe: {
+    title: "এই ইমেলগুলি বন্ধ করুন",
+    lede: "আপনার প্রোফাইলের কার্যকলাপ সম্পর্কে প্রতিদিনের ইমেল আর আসবে না। অন্য কিছু বদলায় না, এবং আপনার অ্যাকাউন্ট অপরিবর্তিত থাকে।",
+    action: "এই ইমেলগুলি বন্ধ করুন",
+    doneTitle: "সম্পন্ন",
+    doneBody: "আপনি আর এই ইমেলগুলি পাবেন না। যখন খুশি সেটিংস থেকে আবার চালু করতে পারেন।",
+    back: "Eraya-তে যান",
   },
 
   errors: {
