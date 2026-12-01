@@ -428,7 +428,9 @@ mv /tmp/20261125110100_payment_mode_and_commercial_gate.sql supabase/migrations/
 **Never `--include-all`, never `migration repair`.** See
 `docs/18-local-validation.md`.
 
-Applying is inert: no schedule exists, both switches are shut, nothing sends.
+Applying was inert at the time: no schedule existed, both switches were shut,
+nothing sent. (Done 2026-12-01. The pilot has since been activated — see the
+table at the top for the state now.)
 
 ### 3. Create the extensions, outside a transaction
 
@@ -509,8 +511,13 @@ No `--no-verify-jwt` on either: `supabase/config.toml` states the setting per
 function — `true` for the digest, `false` for the webhook, which Resend calls
 with no Supabase session.
 
-Still inert: both switches are shut, and the webhook can only ever *reduce* who
-is emailed.
+Deploying was inert at the time: both switches were shut, and the webhook can
+only ever *reduce* who is emailed. (Done 2026-12-01.)
+
+❗ `resend-webhook` needs **redeploying** once
+[PR #177](https://github.com/Rahul9046/Project-phoenix/pull/177) merges. The
+deployed copy subscribes to `email.suppressed` and discards it; that PR adds the
+branch, and nothing takes effect until the function is deployed again.
 
 ### 6b. Point Resend's webhook at it
 
@@ -531,8 +538,10 @@ which is the one signal available when the provider's list and Eraya's have
 diverged: the send is swallowed, no bounce ever follows, and nothing here
 learns. It is a backstop rather than the primary path (a first-time hard bounce
 still arrives as `email.bounced`), and the two lists were reconciled by hand on
-2026-12-01 so they agree today. Worth closing in `_shared/suppression.ts` the
-next time that file is touched.
+2026-12-01 so they agree today. Closed by
+[PR #177](https://github.com/Rahul9046/Project-phoenix/pull/177), which adds the
+branch and four regression tests. **The deployed function still discards the
+event** until that PR merges and `resend-webhook` is redeployed.
 
 ❗ **Until this exists, a hard bounce is never learned.** A bounce is
 asynchronous — the send returns 200 and the rejection arrives minutes later
@@ -568,10 +577,14 @@ confirms whatever you already believed.
 A dry run claims nothing, sends nothing and records nothing, and reports the
 decision for every candidate.
 
-❗ With the switches still `false` it answers `{"digest":{"skipped":"disabled"}}`.
-To dry-run for real, open `activity_digest_enabled` **while no schedule exists
-and nobody has opted in** — a state in which a real run would also send zero.
-That is the sequence the local rehearsal used.
+❗ With the kill switch `false` this answers `{"digest":{"skipped":"disabled"}}`.
+
+That advice no longer applies as written: a schedule now exists and two members
+have opted in, so there is no longer a state in which opening the switch is
+guaranteed to send zero. To dry-run against the live configuration, leave the
+switch alone and send `{"dry_run": true}` — it claims nothing, records nothing
+and sends nothing whatever the switch says. To rehearse a real send to one
+address, use step 7b.
 
 ### 7b. The first real send, to one address, by hand
 
