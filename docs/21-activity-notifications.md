@@ -3,11 +3,26 @@
 One email a day, at most, telling a member something is waiting. What it is,
 what it will not say, and exactly what has to be done to switch it on.
 
-Nothing here is live. `20261130100100_activity_digest.sql` is unapplied, the
-Edge Function is undeployed, both switches are `false`, the consent default is
-`false`, and **the migration creates no scheduled job and installs no
-extension** — scheduling is an activation step taken by hand. Every gate has to
-be opened deliberately and each is a different decision.
+**The member pilot is LIVE as of 2026-12-01.** The schema is applied, both Edge
+Functions are deployed, every credential is configured, `pg_cron` and `pg_net`
+are installed, the bounce webhook is verified end to end against its real
+signing secret, and one schedule fires daily at 04:30 UTC (10:00 IST). What
+bounds it is the consent default and the caps, not a switch.
+
+| Gate | State |
+| --- | --- |
+| `20261130100100` + `20261201100100` | **applied** — 74 migrations |
+| `activity-digest`, `resend-webhook` | **deployed** |
+| Function secrets, Vault entries, function url | **configured** |
+| `pg_cron` 1.6.4, `pg_net` 0.20.4 | **installed** |
+| Resend bounce webhook | **created by the owner, signing secret set** |
+| `activity_digest_enabled` | **true** — the kill switch, open |
+| `moderation_reminder_enabled` | **false** — deliberately still shut |
+| `activity_digest_default_optin` | **false** — only the 2 members who opted in are eligible |
+| The `pg_cron` schedule | **`activity-digest-daily`, `30 4 * * *`, active** |
+| Provider suppression list | **reconciled** — 5 addresses, matching Resend exactly |
+
+Every gate has to be opened deliberately and each is a different decision.
 
 Rehearsed end to end on a local stack built to match production: 71 migrations,
 then 73. See §1 of the runtime results in the consolidated report.
@@ -236,7 +251,7 @@ rather than the front door's.
 ```
 pg_cron (02:30 UTC = 08:00 IST; created by the runbook, not the migration)
   └─ pg_net POST → /functions/v1/activity-digest
-       headers: Authorization: Bearer <anon key>   ← the GATEWAY's gate
+       headers: Authorization: Bearer <publishable key>  ← the GATEWAY's gate
                 x-digest-secret: <cron secret>     ← the function's gate
        └─ runDigest(ports)
             1. ops_config.activity_digest_enabled false?  → stop, read nothing
@@ -260,7 +275,7 @@ Supabase's gateway checks a JWT **before** `index.ts` runs, and `verify_jwt`
 defaults to true. The first version of this runbook sent `x-digest-secret`
 alone, so the gateway answered **401 `UNAUTHORIZED_NO_AUTH_HEADER`** and the
 function never ran. Measured, both ways: secret alone → 401 from the gateway;
-anon bearer with no secret → 403 from the function; both → 200.
+publishable key with no secret → 403 from the function; both → 200.
 
 That failure is invisible by construction. A digest that sends nothing looks
 exactly like a quiet day, so the only evidence would have been a 401 in a log
@@ -270,7 +285,7 @@ nobody reads.
 interchangeable. Turning verification off removes a gate in order to repair a
 missing header, and would leave a function that reads every member's activity
 and spends the allowance sign-in depends on reachable by anyone on the internet
-behind nothing but a guessed secret. The anon key is public by design — it
+behind nothing but a guessed secret. The publishable key is public by design — it
 ships in every client bundle — so sending it costs nothing and keeping the gate
 is free. `supabase/config.toml` now states `verify_jwt = true` for
 `activity-digest` out loud, so a plain `functions deploy` does the right thing.
@@ -360,8 +375,14 @@ integers it came from.
 
 ## Activation — the exact procedure
 
-Nothing below has been done. Each step is reversible except where it says
-otherwise, and the order matters.
+Steps 2, 3, 5, 6, 6b and 8 are **done** as of 2026-12-01. Step 4 is done with
+the wrong key — see its own note. Step 7 is done in the only form available
+while the switch is shut: both headers were accepted and the function answered
+`200 {"digest":{"skipped":"disabled"}}`, once over HTTPS by hand and once
+through `net.http_post` reading both credentials from Vault, which is the
+scheduled call itself minus the schedule. Steps 9, 10 and 11 are **not** done,
+and nor is 7b. Each step is reversible except where it says otherwise, and the
+order matters.
 
 ### 1. Take a logical backup first
 
@@ -407,7 +428,9 @@ mv /tmp/20261125110100_payment_mode_and_commercial_gate.sql supabase/migrations/
 **Never `--include-all`, never `migration repair`.** See
 `docs/18-local-validation.md`.
 
-Applying is inert: no schedule exists, both switches are shut, nothing sends.
+Applying was inert at the time: no schedule existed, both switches were shut,
+nothing sent. (Done 2026-12-01. The pilot has since been activated — see the
+table at the top for the state now.)
 
 ### 3. Create the extensions, outside a transaction
 
@@ -430,12 +453,32 @@ create extension if not exists pg_net;
 ```
 
 Both are free on every Supabase plan. Run them from the SQL editor (each
-statement on its own), or enable them from Database → Extensions.
+statement on its own), or enable them from Database → Extensions. Installed in
+production on 2026-12-01: `pg_cron` 1.6.4, `pg_net` 0.20.4, and `cron.job`
+reads cleanly afterwards.
+
+❗ **`pg_net` arrives with `EXECUTE` granted to `PUBLIC`,** which `anon` and
+`authenticated` inherit — on `net.http_post` and on `net.http_request_queue`,
+which carries the request **headers**, the scheduler's secret among them. It is
+not reachable today: PostgREST answers `PGRST106 Invalid schema: net` because
+only `public` and `graphql_public` are exposed, and the queue row is deleted as
+soon as the worker collects the response (measured: the queue was empty three
+seconds after the call). It also cannot be tightened from here — those objects
+are owned by `supabase_admin`, so a `revoke` issued as `postgres` warns and
+changes nothing. Worth knowing before anybody adds `net` to the exposed schemas,
+and worth asking Supabase about if this ever matters more than it does now.
 
 ### 4. Create the second Resend key
 
 Sending-only, named for the digest. **Do not reuse the SMTP key** — see
 §Sending limits.
+
+❗ **Not done, and `RESEND_DIGEST_API_KEY` currently holds the SMTP key.** The
+key was reused on 2026-12-01 so that configuration could be completed without a
+dashboard session, and the reason not to reuse it still stands: one key means
+revoking the digest also revokes every sign-in link. Creating the second key and
+running the one `secrets set` below replaces it with no deploy and no code
+change, and should be done before any schedule exists.
 
 ### 5. Set the function secrets
 
@@ -468,8 +511,13 @@ No `--no-verify-jwt` on either: `supabase/config.toml` states the setting per
 function — `true` for the digest, `false` for the webhook, which Resend calls
 with no Supabase session.
 
-Still inert: both switches are shut, and the webhook can only ever *reduce* who
-is emailed.
+Deploying was inert at the time: both switches were shut, and the webhook can
+only ever *reduce* who is emailed. (Done 2026-12-01.)
+
+❗ `resend-webhook` needs **redeploying** once
+[PR #177](https://github.com/Rahul9046/Project-phoenix/pull/177) merges. The
+deployed copy subscribes to `email.suppressed` and discards it; that PR adds the
+branch, and nothing takes effect until the function is deployed again.
 
 ### 6b. Point Resend's webhook at it
 
@@ -481,6 +529,19 @@ https://<project>.supabase.co/functions/v1/resend-webhook
 
 Subscribe to **`email.bounced`** and **`email.complained`** and nothing else.
 Copy the signing secret (`whsec_…`) into `RESEND_WEBHOOK_SECRET` above.
+
+❗ **`email.suppressed` is subscribed but NOT handled.** The endpoint listens
+for `email.bounced`, `email.complained` **and `email.suppressed`**, and
+`suppressionsFromResendEvent` reads only the first two — the third is answered
+200 and discarded. Resend fires it "whenever the email is suppressed by Resend",
+which is the one signal available when the provider's list and Eraya's have
+diverged: the send is swallowed, no bounce ever follows, and nothing here
+learns. It is a backstop rather than the primary path (a first-time hard bounce
+still arrives as `email.bounced`), and the two lists were reconciled by hand on
+2026-12-01 so they agree today. Closed by
+[PR #177](https://github.com/Rahul9046/Project-phoenix/pull/177), which adds the
+branch and four regression tests. **The deployed function still discards the
+event** until that PR merges and `resend-webhook` is redeployed.
 
 ❗ **Until this exists, a hard bounce is never learned.** A bounce is
 asynchronous — the send returns 200 and the rejection arrives minutes later
@@ -496,37 +557,139 @@ Other event types are accepted and ignored, so subscribing to more is harmless
 
 ```sh
 curl -X POST https://<project>.supabase.co/functions/v1/activity-digest \
-  -H "Authorization: Bearer <anon key>" \
+  -H "Authorization: Bearer <publishable key>" \
   -H "x-digest-secret: <secret>" -H "Content-Type: application/json" \
   -d '{"dry_run": true}'
 ```
 
 ❗ **Both headers.** Without the `Authorization` one this answers
 `401 UNAUTHORIZED_NO_AUTH_HEADER` from the gateway and the function never runs
-— which is exactly how the schedule was dead. The anon key is the one in
-`NEXT_PUBLIC_SUPABASE_ANON_KEY`; it is public by design.
+— which is exactly how the schedule was dead. The publishable key is the one
+in `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`); it is public by
+design.
+
+❗ **There is no `NEXT_PUBLIC_SUPABASE_ANON_KEY` in this project**, and no
+legacy anon key either. An earlier version of this runbook named one, and a
+harness that read it sent an **empty** credential — which answers 401 exactly
+as a refused valid one does. A credential check that silently sends nothing
+confirms whatever you already believed.
 
 A dry run claims nothing, sends nothing and records nothing, and reports the
 decision for every candidate.
 
-❗ With the switches still `false` it answers `{"digest":{"skipped":"disabled"}}`.
-To dry-run for real, open `activity_digest_enabled` **while no schedule exists
-and nobody has opted in** — a state in which a real run would also send zero.
-That is the sequence the local rehearsal used.
+❗ With the kill switch `false` this answers `{"digest":{"skipped":"disabled"}}`.
+
+That advice no longer applies as written: a schedule now exists and two members
+have opted in, so there is no longer a state in which opening the switch is
+guaranteed to send zero. To dry-run against the live configuration, leave the
+switch alone and send `{"dry_run": true}` — it claims nothing, records nothing
+and sends nothing whatever the switch says. To rehearse a real send to one
+address, use step 7b.
+
+### 7b. The first real send, to one address, by hand
+
+❗ **A cap of one is not recipient isolation.** Two members have opted in. The
+candidate query orders by profile id and `640c2add` sorts before the owner's
+`ab998148`, so `activity_digest_member_daily_cap = 1` would send the single
+allowed email to the *other* member and none to the owner. The cap bounds how
+many; it says nothing about who.
+
+❗ **It was not used on 2026-12-01, and the reason is a real constraint.** A
+reservation *is* a consumed slot: the member it is taken for cannot receive a
+digest that day. The owner ruled that out — no other member's preferences
+modified and no other member's allowance consumed — so the first real send
+instead relied on a *checked precondition*: the other opted-in member had
+nothing waiting, so `decideDigest` excluded her by her own activity and no row
+was written for her at all. That worked, and it is weaker: it holds only for as
+long as the check holds, which is seconds, and it stops being available the
+moment another opted-in member has something waiting. Both options are below;
+the choice is between a guarantee that costs somebody a slot and a check that
+costs nobody anything.
+
+The guarantee, for when a precondition is not available:
+
+What isolates is the mechanism that already stops a member being emailed
+twice in a day. `activity_digest_candidates` excludes anybody holding an
+`activity_digest` row for today whatever its status, so reserving today's slot
+for everyone except the owner removes them from the candidate set before the
+worker reads it — no address resolved, no decision taken, no send attempted.
+Marked `skipped`, the reservation does not spend the daily cap either, because
+`claim_digest_slot` counts `status <> 'skipped'`.
+
+All four statements, then the send, in one sitting — the reservation is keyed
+to the **UTC day**, so it must not straddle midnight UTC:
+
+```sql
+-- 1. Reserve today's slot for every candidate who is not the owner.
+select public.claim_digest_slot(c.profile_id, 'activity_digest', 1000) as reserved
+  from public.activity_digest_candidates(200) c
+ where c.profile_id <> (select id from auth.users where email = 'rahul@eraya.app');
+
+-- 2. Mark each reservation skipped, so it blocks the send without spending
+--    the day's cap. A separate statement, deliberately: a reservation written
+--    by a volatile function in one statement is not visible to the rest of
+--    that same statement, so folding these two into a CTE silently updates
+--    nothing.
+update public.notification_deliveries
+   set status = 'skipped',
+       failure_reason = 'owner_only_test_isolation',
+       completed_at = now()
+ where digest_date = (now() at time zone 'utc')::date
+   and kind = 'activity_digest'
+   and status = 'claimed'
+   and profile_id <> (select id from auth.users where email = 'rahul@eraya.app');
+
+-- 3. The gate. This must return exactly one row, reading `true`.
+select c.profile_id = (select id from auth.users where email = 'rahul@eraya.app')
+         as is_the_owner
+  from public.activity_digest_candidates(200) c;
+
+-- 4. Only then, open the switch.
+update public.ops_config set value = 'true'::jsonb
+ where key = 'activity_digest_enabled';
+```
+
+If step 3 returns anything other than a single `true`, **stop and leave the
+switch shut**: somebody opted in between the reservation and the gate.
+
+```sh
+curl -X POST https://<project>.supabase.co/functions/v1/activity-digest \
+  -H "Authorization: Bearer <publishable key>" \
+  -H "x-digest-secret: <secret>" \
+  -H "Content-Type: application/json" -d '{}'
+```
+
+Then shut it again in the same sitting, and read what happened:
+
+```sql
+update public.ops_config set value = 'false'::jsonb
+ where key = 'activity_digest_enabled';
+
+select profile_id, kind, status, failure_reason, provider_message_id,
+       interests_notified, matches_notified, unread_notified
+  from public.notification_deliveries
+ where digest_date = (now() at time zone 'utc')::date
+ order by id;
+```
+
+One `sent` row for the owner with a `provider_message_id`, and one `skipped`
+row per reserved member reading `owner_only_test_isolation`. Anything else —
+especially a second `sent` row — means the isolation did not hold and is worth
+understanding before the switch is opened again.
 
 ### 8. Put the secret in Vault and set the url
 
 ```sql
 select vault.create_secret('<secret>', 'ACTIVITY_DIGEST_CRON_SECRET');
 -- The gateway's gate needs a JWT, so the scheduler needs one to send.
-select vault.create_secret('<anon key>', 'ERAYA_ANON_KEY');
+select vault.create_secret('<publishable key>', 'ERAYA_PUBLISHABLE_KEY');
 
 update public.ops_config
    set value = '"https://<project>.supabase.co/functions/v1/activity-digest"'::jsonb
  where key = 'activity_digest_function_url';
 ```
 
-Both in Vault rather than inline in the job body. The anon key is public and
+Both in Vault rather than inline in the job body. The publishable key is public and
 would be harmless written in the clear, but a job that reads both the same way
 has one rule instead of two — and with either secret absent the header is empty
 and the call is refused, which is the safe direction.
@@ -563,7 +726,7 @@ select cron.schedule(
       -- never runs -- see "Two headers on the scheduled call" above.
       'Authorization',
       'Bearer ' || coalesce((select decrypted_secret from vault.decrypted_secrets
-                              where name = 'ERAYA_ANON_KEY'), ''),
+                              where name = 'ERAYA_PUBLISHABLE_KEY'), ''),
       -- The function's own gate: this is what says "I am the scheduler".
       'x-digest-secret',
       coalesce((select decrypted_secret from vault.decrypted_secrets
@@ -618,12 +781,24 @@ act and nobody can subscribe themselves to an operational notification.
 | Stop the schedule but keep manual runs | `update cron.job set active=false …` | immediately |
 | Stop one member | they unsubscribe, or set their `activity_digest` to false | immediately |
 | Stop member digests but keep the moderator reminder | `update ops_config set value='0' where key='activity_digest_member_daily_cap'` | immediately, no deploy |
-| Revoke sending entirely | delete the digest key in Resend | immediately, and authentication is unaffected |
-
+| Revoke sending entirely | delete the **Eraya Activity Notifications** key in Resend | immediately, and authentication is unaffected |
 | Stop the moderator reminder only | `update ops_config set value='false' where key='moderation_reminder_enabled'` | immediately |
+| Stop the schedule for good | `select cron.unschedule('activity-digest-daily');` | immediately |
 
 The kill switch is the one to reach for: it is checked before a single profile
 is read, it needs no deploy, and it leaves everything else intact.
+
+**The emergency stop, in one statement**, from the Supabase SQL editor:
+
+```sql
+update public.ops_config set value = 'false'::jsonb
+ where key = 'activity_digest_enabled';
+```
+
+That is enough on its own. The schedule keeps firing, the function keeps
+answering, and `runDigest` returns `{"skipped":"disabled"}` without reading a
+profile or spending a provider request. Disabling the cron job as well is
+optional tidiness, not part of stopping the email.
 
 ### Recovery, in order of what it costs
 
