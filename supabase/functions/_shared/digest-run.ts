@@ -24,7 +24,8 @@
  *   2. Work out the remaining budget, counting authentication's own spend.
  *   3. Ask the database who is eligible -- consent, suspension, demonstration
  *      isolation, blocks and deletion are all decided in SQL, not here.
- *   4. Per member: decide, CLAIM, resolve address, send, record.
+ *   4. Per member: decide, CLAIM, resolve address, check it is confirmed and
+ *      not suppressed, send, record.
  *
  * Claim before send, never after. The claim is an insert against a unique index
  * on (profile_id, kind, day), so two workers racing both try and exactly one
@@ -41,11 +42,20 @@ import {
   digestLocale,
   isPermanentFailure,
   mayRetry,
+  memberDailyBudget,
   pacingDelayMs,
   remainingBudget,
   shouldAbortBatch,
 } from "./digest.ts";
 import { renderDigest } from "./digest-copy.ts";
+import {
+  type ResolvedAddress,
+  type SuppressionReason,
+  mayEmail,
+  recipientFailureReason,
+} from "./suppression.ts";
+
+export type { ResolvedAddress };
 
 export type DigestCandidate = {
   profile_id: string;
@@ -66,13 +76,30 @@ export type SendResult = {
   status: number;
   providerId?: string | null;
   reason?: string | null;
+  /**
+   * The provider's machine-readable error name, when it gave one.
+   *
+   * Separate from `reason` because the two are read by different audiences:
+   * `reason` is stored for a human diagnosing a failed row, and this is matched
+   * against the closed set of recipient-level signals that may suppress an
+   * address. Classifying on a prose message alone would make a suppression
+   * depend on wording the provider is free to change.
+   */
+  name?: string | null;
 };
 
 export type DigestPorts = {
   /** Raw `ops_config` values, as strings, exactly as stored. */
   settings(): Promise<Record<string, string | null>>;
-  /** Digests already claimed or sent, today and this month. */
-  usage(): Promise<{ today: number; thisMonth: number }>;
+  /**
+   * Notifications already claimed or sent. `today` and `thisMonth` count every
+   * kind, because the provider allowance is shared; `todayDigests` counts only
+   * member digests, which is what the pilot ceiling is about.
+   *
+   * `todayDigests` is optional so a response from a database that predates the
+   * per-kind count is read as "unknown" rather than as zero.
+   */
+  usage(): Promise<{ today: number; thisMonth: number; todayDigests?: number }>;
   /** Authentication email sent today, so the reserve is measured not assumed. */
   authEmailsToday(): Promise<number>;
   candidates(limit: number): Promise<DigestCandidate[]>;
@@ -84,8 +111,30 @@ export type DigestPorts = {
    * budget.
    */
   claim(profileId: string, dayCeiling: number): Promise<number | null>;
-  /** Resolved separately from `candidates`, which deliberately returns no address. */
-  address(profileId: string): Promise<string | null>;
+  /**
+   * Resolved separately from `candidates`, which deliberately returns no
+   * address. Carries whether the address was ever confirmed, because the
+   * column that holds it is populated before any proof -- see
+   * `suppression.ts`.
+   */
+  address(profileId: string): Promise<ResolvedAddress | null>;
+  /**
+   * Has this address bounced permanently or complained?
+   *
+   * Asked AFTER the address is resolved and not before, because the candidate
+   * query knows no addresses. The SQL excludes suppressed members too; this is
+   * the layer that still holds when the address on the account is not the one
+   * the query matched -- a member who changed it to one that had already
+   * bounced under a different account.
+   */
+  suppressed(email: string): Promise<boolean>;
+  /** Record an address as finished. Called only on a recipient-level failure. */
+  suppress(input: {
+    email: string;
+    reason: SuppressionReason;
+    detail: string;
+    profileId: string;
+  }): Promise<void>;
   send(input: {
     to: string;
     subject: string;
@@ -129,8 +178,14 @@ export type DigestSummary = {
   skippedNoActivity: number;
   skippedNothingNew: number;
   skippedNoAddress: number;
+  /** Had an address, had never proved they could receive mail at it. */
+  skippedUnconfirmed: number;
+  /** Had a confirmed address that has permanently bounced or complained. */
+  skippedSuppressed: number;
   skippedNotClaimed: number;
   failed: number;
+  /** Addresses this run added to the suppression list. */
+  suppressed: number;
   aborted: string | null;
   budget: number;
 };
@@ -155,8 +210,11 @@ function empty(dryRun: boolean, skipped: DigestSummary["skipped"], budget = 0): 
     skippedNoActivity: 0,
     skippedNothingNew: 0,
     skippedNoAddress: 0,
+    skippedUnconfirmed: 0,
+    skippedSuppressed: 0,
     skippedNotClaimed: 0,
     failed: 0,
+    suppressed: 0,
     aborted: null,
     budget,
   };
@@ -192,15 +250,38 @@ export async function runDigest(
   const delay = pacingDelayMs(num(settings.activity_digest_sends_per_second, 2));
 
   const [usage, authToday] = await Promise.all([ports.usage(), ports.authEmailsToday()]);
-  const budget = remainingBudget(caps, {
+  const sharedBudget = remainingBudget(caps, {
     digestsToday: usage.today,
     digestsThisMonth: usage.thisMonth,
     authToday,
   });
 
+  /*
+   * The member digest's own ceiling, which is what makes the pilot a pilot.
+   * Smaller than the shared budget while `activity_digest_member_daily_cap` is
+   * set low, equal to it when the key is absent -- see `memberDailyBudget`.
+   *
+   * ❗ The two are not interchangeable below. `budget` stops this loop, and
+   * `dayCeiling` -- computed from the SHARED budget -- is what each claim tells
+   * the database. Passing the member ceiling to the claim instead would make a
+   * five-a-day pilot also refuse the moderator reminder, which is the thing
+   * that stops a photograph sitting invisible for a week.
+   */
+  const budget = memberDailyBudget(
+    caps,
+    settings.activity_digest_member_daily_cap === null ||
+      settings.activity_digest_member_daily_cap === undefined
+      ? null
+      : num(settings.activity_digest_member_daily_cap, caps.dailyCap),
+    num(usage.todayDigests, 0),
+    sharedBudget,
+  );
+
   ports.log("digest_budget", {
     budget,
+    sharedBudget,
     today: usage.today,
+    todayDigests: usage.todayDigests ?? null,
     month: usage.thisMonth,
     authToday,
     dryRun,
@@ -220,7 +301,7 @@ export async function runDigest(
    * thing that makes the ceiling TRUE is the check inside
    * `claim_digest_slot`.
    */
-  const dayCeiling = usage.today + budget;
+  const dayCeiling = usage.today + sharedBudget;
 
   /*
    * A real run with no provider key refuses here, before anything is claimed.
@@ -250,8 +331,11 @@ export async function runDigest(
     skippedNoActivity: 0,
     skippedNothingNew: 0,
     skippedNoAddress: 0,
+    skippedUnconfirmed: 0,
+    skippedSuppressed: 0,
     skippedNotClaimed: 0,
     failed: 0,
+    suppressed: 0,
     aborted: null,
     budget,
   };
@@ -292,10 +376,39 @@ export async function runDigest(
       continue;
     }
 
-    const to = await ports.address(row.profile_id);
-    if (!to) {
+    /*
+     * ---- Three questions about the address, in increasing cost ------------
+     *
+     * Is there one; has it been proved; is it finished. Each answer that stops
+     * the send marks the claimed row with its own reason rather than a generic
+     * skip, because these three are diagnosed completely differently: no
+     * address is an account in a state nothing should produce, unconfirmed is
+     * a member who has not finished arriving, and suppressed is a member who
+     * cannot be reached again and never will be.
+     *
+     * All three run AFTER the claim. That spends today's slot on a member who
+     * receives nothing, which is deliberate: re-asking tomorrow costs one
+     * query, and the alternative ordering -- check, then claim -- reopens the
+     * window in which two workers both get past the check.
+     */
+    const resolved = await ports.address(row.profile_id);
+    if (!resolved || !resolved.email) {
       await ports.finish({ id, status: "skipped", reason: "no_address" });
       summary.skippedNoAddress++;
+      continue;
+    }
+
+    if (!mayEmail(resolved)) {
+      await ports.finish({ id, status: "skipped", reason: "unconfirmed_email" });
+      summary.skippedUnconfirmed++;
+      continue;
+    }
+
+    const to = resolved.email;
+
+    if (await ports.suppressed(to)) {
+      await ports.finish({ id, status: "skipped", reason: "suppressed" });
+      summary.skippedSuppressed++;
       continue;
     }
 
@@ -312,6 +425,7 @@ export async function runDigest(
     const email = renderDigest(digestLocale(row.ui_locale), now, options.siteUrl, unsubscribeUrl);
 
     let result: SendResult = { status: 0, reason: "not_attempted" };
+    let recipientDead: SuppressionReason | null = null;
     for (let attempt = 0; mayRetry(attempt, maxAttempts); attempt++) {
       result = await ports.send({
         to,
@@ -326,10 +440,20 @@ export async function runDigest(
       // A 429 or 5xx is about the account, not this member: retrying inside the
       // same second makes it worse, and the batch stops below.
       if (shouldAbortBatch(result.status)) break;
-      // A 4xx that is not 429 is about this message and will say the same thing
-      // next time. Spending a second request on it spends the allowance
-      // sign-in email depends on.
-      if (isPermanentFailure(result.status)) break;
+      /*
+       * A 4xx that is not 429 is about this message and will say the same thing
+       * next time. Spending a second request on it spends the allowance
+       * sign-in email depends on.
+       *
+       * Whether it also means the ADDRESS is finished is a narrower question,
+       * and `recipientFailureReason` answers null unless the provider named the
+       * recipient. A bad `from` domain is a permanent failure for everybody in
+       * the batch, and reading it as a bounce would retire the whole list.
+       */
+      if (isPermanentFailure(result.status)) {
+        recipientDead = recipientFailureReason(result.status, result.name, result.reason);
+        break;
+      }
     }
 
     if (result.status >= 200 && result.status < 300) {
@@ -343,6 +467,23 @@ export async function runDigest(
     } else {
       await ports.finish({ id, status: "failed", reason: result.reason ?? `http_${result.status}` });
       summary.failed++;
+
+      /*
+       * Record the address as finished, so tomorrow's run excludes it in SQL
+       * rather than spending another provider request discovering the same
+       * thing. Only when the provider named the recipient -- see above.
+       */
+      if (recipientDead) {
+        await ports.suppress({
+          email: to,
+          reason: recipientDead,
+          detail: `send/${result.status}`,
+          profileId: row.profile_id,
+        });
+        summary.suppressed++;
+        ports.log("digest_suppressed", { reason: recipientDead, status: result.status });
+      }
+
       if (shouldAbortBatch(result.status)) {
         summary.aborted = result.status === 429 ? "rate_limited" : "provider_error";
         break;

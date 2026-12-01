@@ -285,3 +285,41 @@ verify_jwt = true
 
 [functions.payments-verify]
 verify_jwt = true
+
+# ❗ The digest worker keeps the gateway's JWT gate, and the scheduler has to
+# satisfy it.
+#
+# This was absent, so the default -- `true` -- applied, and nothing said so.
+# The documented `pg_cron` job sent only `x-digest-secret`, which meant the
+# gateway answered 401 `UNAUTHORIZED_NO_AUTH_HEADER` before the function ran at
+# all. Measured, not reasoned about: secret alone -> 401 from the gateway;
+# anon bearer with no secret -> 403 from the function. The daily digest would
+# have failed silently every morning, with a 401 in a log nobody reads and no
+# email to notice the absence of.
+#
+# The fix is a header on the caller, NOT switching verification off here. Those
+# look interchangeable and are not: disabling it removes a gate in order to
+# repair a missing header, and would leave this function -- which reads every
+# member's activity and spends the Resend allowance that sign-in depends on --
+# reachable by anyone on the internet with nothing but a guessed secret in
+# front of it. The anon key is public by design and costs nothing to send, so
+# keeping the gate is free. See docs/21-activity-notifications.md for the
+# schedule that sends both headers.
+#
+# ❗ Note for whoever edits a comment in this file next: do NOT write a literal
+# `key = value` line in prose. `scripts/payments-probe.mjs` reads each stanza
+# as the text between its header and the next `[`, comments included, so a
+# sentence quoting a setting is read as that setting -- and the first draft of
+# this comment made the probe report `payments-verify` as unauthenticated when
+# the three lines above say the opposite. Named in the report rather than fixed
+# in the probe, which is out of scope here.
+[functions.activity-digest]
+verify_jwt = true
+
+# Resend holds no Supabase session, exactly like Razorpay above. Its Svix
+# signature is the authentication: `resend-webhook` verifies an HMAC-SHA256
+# over the raw request bytes against RESEND_WEBHOOK_SECRET, inside a
+# five-minute window, before parsing anything. Turning this to `true` would
+# remove the only caller.
+[functions.resend-webhook]
+verify_jwt = false

@@ -149,8 +149,21 @@ testing whether an account exists.
 ❗ **The production Resend key is a send-only restricted key.** `GET /domains`,
 `GET /api-keys` and `GET /emails` all answer
 `401 restricted_api_key: This API key is restricted to only send emails`. So the
-account's actual plan and quota **could not be read from this machine** and must
-be confirmed by the owner in the Resend dashboard.
+account's plan and quota cannot be read from this machine.
+
+**The owner has since confirmed them in the dashboard**, which is what turns
+the figures below from published-tier guesses into the account's actual limits:
+
+| | |
+| --- | --- |
+| Transactional allowance | **100 / day**, **3,000 / month** |
+| API rate limit | **10 requests / second** |
+| Pay-as-you-go | **disabled** — overage is refused, not billed |
+| Subscription cost | **₹0** |
+
+Pay-as-you-go being off is the one that changes the shape of the risk. There is
+no bill to run up; what happens at 100 is that the next send is **refused** —
+and the sends Eraya cannot afford to have refused are sign-in links.
 
 What *was* measured, from `auth_events.email_auth_requested` — the one auth
 event that costs a Resend send (Google sends nothing, phone codes go to MSG91):
@@ -161,26 +174,57 @@ event that costs a Resend send (Google sends nothing, phone codes go to MSG91):
 | Busiest day in the product's history | **59** (2026-10-31) |
 | Busiest day in the last 30 | **15** |
 
-**The daily limit is the binding one, not the monthly.** On the published free
-tier of 100/day and 3,000/month, 95 digests plus an ordinary auth day exceeds
-100 in a day while using a thirtieth of the month — and the thing that fails is
-a sign-in link. A member who misses a digest has lost nothing they knew about; a
-member who cannot receive a sign-in link cannot use Eraya at all.
+**The daily limit is the binding one, not the monthly.** 95 digests plus an
+ordinary auth day exceeds 100 in a day while using a thirtieth of the month —
+and the thing that fails is a sign-in link. A member who misses a digest has
+lost nothing they knew about; a member who cannot receive a sign-in link cannot
+use Eraya at all.
 
 Hence, in `ops_config`:
 
 | Key | Value | Why |
 | --- | --- | --- |
-| `activity_digest_daily_cap` | 60 | our own ceiling |
-| `activity_digest_monthly_cap` | 1200 | ditto |
-| `activity_digest_auth_reserve_daily` | 40 | held back for sign-in, never spent on digests |
-| `activity_digest_sends_per_second` | 2 | Resend's documented free-tier rate |
+| `activity_digest_daily_cap` | **30** | our own ceiling, across every kind |
+| `activity_digest_member_daily_cap` | **5** | the pilot: member digests only |
+| `activity_digest_monthly_cap` | **900** | our own monthly ceiling |
+| `activity_digest_auth_reserve_daily` | **70** | held back for sign-in, never spent on notifications |
+| `activity_digest_provider_daily_limit` | 100 | what the account will accept |
+| `activity_digest_provider_monthly_limit` | 3000 | ditto |
+| `activity_digest_sends_per_second` | 2 | **a fifth of the measured 10/s**, deliberately |
 | `activity_digest_max_attempts` | 2 | a digest is not worth retrying hard |
 
 All are deliberately low — a floor to grow from after the first real send, not
 an estimate of demand. `remainingBudget` takes the **smallest** of our daily
 cap, our monthly cap and what the provider will still accept once the reserve
 and authentication's measured spend are subtracted.
+
+### ❗ The reserve is a reservation we make, not one Resend honours
+
+70 of the 100 is held back for authentication. That is a number this code
+subtracts from its own allowance — **Resend knows nothing about it.** There is
+no separate auth quota: both kinds come out of the same 100, and the only thing
+protecting a sign-in link is that the digest refuses to spend past 30. Nothing
+stops authentication itself using 90 on a busy day, and on that day
+`remainingBudget` returns a small number because it subtracts auth's *measured*
+spend as well as the reserve.
+
+Which means the real daily figure is **30 minus whatever authentication has
+already used**, not a flat 30. That is the safe direction and is not a bug to
+be fixed.
+
+### Five a day, without silencing the moderator queue
+
+`activity_digest_member_daily_cap` is the pilot, and it exists as a second
+ceiling rather than a lower shared one for a specific reason. Setting
+`activity_digest_daily_cap` to 5 would also silence the moderator reminder: the
+member digest runs first in the same invocation and would take the whole
+allowance before the reminder asked for any of it. Moderation is live, a new
+photograph is invisible until a person approves it, and nothing else tells that
+person one has arrived.
+
+So the member digest is bounded by 5, everything is bounded by 30, and each
+claim is told the **shared** ceiling so the reminder is never refused by a
+limit meant for member email. Raising the pilot is one `update` with no deploy.
 
 **A separate Resend key**, `RESEND_DIGEST_API_KEY`, never the one Supabase Auth
 uses for SMTP. Two keys means the digest can be revoked in one click without
@@ -191,15 +235,50 @@ rather than the front door's.
 
 ```
 pg_cron (02:30 UTC = 08:00 IST; created by the runbook, not the migration)
-  └─ pg_net POST → /functions/v1/activity-digest    header: x-digest-secret
+  └─ pg_net POST → /functions/v1/activity-digest
+       headers: Authorization: Bearer <anon key>   ← the GATEWAY's gate
+                x-digest-secret: <cron secret>     ← the function's gate
        └─ runDigest(ports)
             1. ops_config.activity_digest_enabled false?  → stop, read nothing
-            2. budget = min(our caps, provider limit − auth reserve − auth spend)
-            3. activity_digest_candidates(limit)   ← all consent and safety rules
-            4. per member: decideDigest → CLAIM (cap enforced in SQL) →
-                             address → send → finish
-       └─ runModerationReminder(ports)   ← its own switch, the same budget
+            2. shared budget = min(our caps, provider limit − auth reserve − auth spend)
+               member budget = min(shared, member cap − digests sent today)
+            3. activity_digest_candidates(limit)   ← consent, safety, CONFIRMED
+                                                     address, not suppressed
+            4. per member: decideDigest → CLAIM (shared cap enforced in SQL) →
+                             address → confirmed? → suppressed? → send → finish
+       └─ runModerationReminder(ports)   ← its own switch, the same shared budget
+
+Resend  ──→ /functions/v1/resend-webhook   headers: svix-id / -timestamp / -signature
+       └─ verify signature over the RAW body, inside a 5-minute window
+       └─ email.bounced (Permanent) or email.complained
+            → suppress_notification_email()  ← the only way a bounce is learned
 ```
+
+### ❗ Two headers on the scheduled call, and the first is not optional
+
+Supabase's gateway checks a JWT **before** `index.ts` runs, and `verify_jwt`
+defaults to true. The first version of this runbook sent `x-digest-secret`
+alone, so the gateway answered **401 `UNAUTHORIZED_NO_AUTH_HEADER`** and the
+function never ran. Measured, both ways: secret alone → 401 from the gateway;
+anon bearer with no secret → 403 from the function; both → 200.
+
+That failure is invisible by construction. A digest that sends nothing looks
+exactly like a quiet day, so the only evidence would have been a 401 in a log
+nobody reads.
+
+**The fix is the header, not `verify_jwt = false`.** Those look
+interchangeable. Turning verification off removes a gate in order to repair a
+missing header, and would leave a function that reads every member's activity
+and spends the allowance sign-in depends on reachable by anyone on the internet
+behind nothing but a guessed secret. The anon key is public by design — it
+ships in every client bundle — so sending it costs nothing and keeping the gate
+is free. `supabase/config.toml` now states `verify_jwt = true` for
+`activity-digest` out loud, so a plain `functions deploy` does the right thing.
+
+`npm run digest:serve` now serves **without** `--no-verify-jwt` for the same
+reason: a harness more permissive than production cannot see a gate production
+has. That flag is what let 34 of 34 assertions pass while the schedule was
+dead.
 
 ### ❗ The cap is enforced in the database, not in the worker
 
@@ -364,27 +443,68 @@ Sending-only, named for the digest. **Do not reuse the SMTP key** — see
 supabase secrets set RESEND_DIGEST_API_KEY=re_...
 supabase secrets set ACTIVITY_DIGEST_CRON_SECRET="$(openssl rand -hex 32)"
 supabase secrets set ERAYA_SITE_URL=https://eraya.app
+# The bounce webhook's signing secret, from Resend → Webhooks (step 6b).
+supabase secrets set RESEND_WEBHOOK_SECRET=whsec_...
 ```
 
 Leave `RESEND_API_BASE` **unset**. It exists only so the local probe can point
 delivery at a mock, and it defaults to Resend — so forgetting it cannot redirect
 production mail anywhere unintended.
 
-### 6. Deploy the function
+❗ **Secrets, never `ops_config` and never a migration.** `supabase secrets set`
+is the only place any of these values is written. A migration is in version
+control for ever and `ops_config` is readable by anything holding the service
+role; neither is a place for a signing key. The cron job reads what it needs
+from **Vault** (step 8), which is the same rule applied inside the database.
+
+### 6. Deploy both functions
 
 ```sh
 supabase functions deploy activity-digest
+supabase functions deploy resend-webhook
 ```
 
-Still inert: both switches are shut.
+No `--no-verify-jwt` on either: `supabase/config.toml` states the setting per
+function — `true` for the digest, `false` for the webhook, which Resend calls
+with no Supabase session.
+
+Still inert: both switches are shut, and the webhook can only ever *reduce* who
+is emailed.
+
+### 6b. Point Resend's webhook at it
+
+In Resend → Webhooks, add an endpoint:
+
+```
+https://<project>.supabase.co/functions/v1/resend-webhook
+```
+
+Subscribe to **`email.bounced`** and **`email.complained`** and nothing else.
+Copy the signing secret (`whsec_…`) into `RESEND_WEBHOOK_SECRET` above.
+
+❗ **Until this exists, a hard bounce is never learned.** A bounce is
+asynchronous — the send returns 200 and the rejection arrives minutes later
+from the recipient's own server — and the digest key cannot read Resend's own
+suppression list. Without the endpoint, the only suppression Eraya can record
+is the narrow case where the *send response itself* names the recipient, and a
+dead address would be written to every morning for ever.
+
+Other event types are accepted and ignored, so subscribing to more is harmless
+— just pointless.
 
 ### 7. Dry run, by hand
 
 ```sh
 curl -X POST https://<project>.supabase.co/functions/v1/activity-digest \
+  -H "Authorization: Bearer <anon key>" \
   -H "x-digest-secret: <secret>" -H "Content-Type: application/json" \
   -d '{"dry_run": true}'
 ```
+
+❗ **Both headers.** Without the `Authorization` one this answers
+`401 UNAUTHORIZED_NO_AUTH_HEADER` from the gateway and the function never runs
+— which is exactly how the schedule was dead. The anon key is the one in
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`; it is public by design.
 
 A dry run claims nothing, sends nothing and records nothing, and reports the
 decision for every candidate.
@@ -398,11 +518,18 @@ That is the sequence the local rehearsal used.
 
 ```sql
 select vault.create_secret('<secret>', 'ACTIVITY_DIGEST_CRON_SECRET');
+-- The gateway's gate needs a JWT, so the scheduler needs one to send.
+select vault.create_secret('<anon key>', 'ERAYA_ANON_KEY');
 
 update public.ops_config
    set value = '"https://<project>.supabase.co/functions/v1/activity-digest"'::jsonb
  where key = 'activity_digest_function_url';
 ```
+
+Both in Vault rather than inline in the job body. The anon key is public and
+would be harmless written in the clear, but a job that reads both the same way
+has one rule instead of two — and with either secret absent the header is empty
+and the call is refused, which is the safe direction.
 
 ### 9. Decide the consent question
 
@@ -432,6 +559,12 @@ select cron.schedule(
              where key = 'activity_digest_function_url'),
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
+      -- ❗ The gateway's gate. Without this the call is 401 and the function
+      -- never runs -- see "Two headers on the scheduled call" above.
+      'Authorization',
+      'Bearer ' || coalesce((select decrypted_secret from vault.decrypted_secrets
+                              where name = 'ERAYA_ANON_KEY'), ''),
+      -- The function's own gate: this is what says "I am the scheduler".
       'x-digest-secret',
       coalesce((select decrypted_secret from vault.decrypted_secrets
                  where name = 'ACTIVITY_DIGEST_CRON_SECRET'), '')
@@ -443,9 +576,21 @@ select cron.schedule(
 );
 ```
 
-With the Vault secret absent the header is empty and the function refuses, which
-is the safe direction. With the url null, `net.http_post` fails rather than
-calling something unintended.
+With either Vault secret absent the corresponding header is empty and the call
+is refused — 401 for the missing JWT, 403 for the missing secret. With the url
+null, `net.http_post` fails rather than calling something unintended.
+
+**Confirm the first firing actually reached the function**, because a 401 looks
+identical to a quiet day:
+
+```sql
+select status_code, content::text
+  from net._http_response
+ order by created desc limit 3;
+```
+
+200 is the answer. A 401 means the `Authorization` header is missing or the
+Vault secret is empty; a 403 means `x-digest-secret` is.
 
 ### 11. The moderator reminder, separately
 
@@ -472,6 +617,7 @@ act and nobody can subscribe themselves to an operational notification.
 | Stop today's and every future run | `update ops_config set value='false' where key='activity_digest_enabled'` | immediately, no deploy |
 | Stop the schedule but keep manual runs | `update cron.job set active=false …` | immediately |
 | Stop one member | they unsubscribe, or set their `activity_digest` to false | immediately |
+| Stop member digests but keep the moderator reminder | `update ops_config set value='0' where key='activity_digest_member_daily_cap'` | immediately, no deploy |
 | Revoke sending entirely | delete the digest key in Resend | immediately, and authentication is unaffected |
 
 | Stop the moderator reminder only | `update ops_config set value='false' where key='moderation_reminder_enabled'` | immediately |

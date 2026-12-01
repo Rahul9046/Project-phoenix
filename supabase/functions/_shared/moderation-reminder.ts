@@ -44,6 +44,12 @@
  */
 
 import { type Caps, digestEnabledFrom, mayRetry, pacingDelayMs, remainingBudget, shouldAbortBatch, isPermanentFailure } from "./digest.ts";
+import {
+  type ResolvedAddress,
+  type SuppressionReason,
+  mayEmail,
+  recipientFailureReason,
+} from "./suppression.ts";
 
 export type ReminderCandidate = {
   profile_id: string;
@@ -144,8 +150,20 @@ export type ReminderSummary = {
   sent: number;
   wouldSend: number;
   skippedNoAddress: number;
+  /**
+   * A moderator whose address has never been confirmed.
+   *
+   * Worth its own counter rather than folding into `skippedNoAddress`, because
+   * for a moderator it is an operational fault with a fix: the person is in the
+   * allowlist and enrolled, and the reason they are getting no reminders is
+   * that they have never signed in. Reported as "no address" that would read
+   * as a bug in the query.
+   */
+  skippedUnconfirmed: number;
+  skippedSuppressed: number;
   skippedNotClaimed: number;
   failed: number;
+  suppressed: number;
   aborted: string | null;
   budget: number;
 };
@@ -157,14 +175,26 @@ export type ReminderPorts = {
   authEmailsToday(): Promise<number>;
   moderators(): Promise<ReminderCandidate[]>;
   claim(profileId: string, kind: string, cap: number): Promise<number | null>;
-  address(profileId: string): Promise<string | null>;
+  address(profileId: string): Promise<ResolvedAddress | null>;
+  suppressed(email: string): Promise<boolean>;
+  suppress(input: {
+    email: string;
+    reason: SuppressionReason;
+    detail: string;
+    profileId: string;
+  }): Promise<void>;
   send(input: {
     to: string;
     subject: string;
     text: string;
     html: string;
     idempotencyKey: string;
-  }): Promise<{ status: number; providerId?: string | null; reason?: string | null }>;
+  }): Promise<{
+    status: number;
+    providerId?: string | null;
+    reason?: string | null;
+    name?: string | null;
+  }>;
   finish(input: {
     id: number;
     status: "sent" | "failed" | "skipped";
@@ -192,8 +222,11 @@ function empty(skipped: ReminderSummary["skipped"], budget = 0): ReminderSummary
     sent: 0,
     wouldSend: 0,
     skippedNoAddress: 0,
+    skippedUnconfirmed: 0,
+    skippedSuppressed: 0,
     skippedNotClaimed: 0,
     failed: 0,
+    suppressed: 0,
     aborted: null,
     budget,
   };
@@ -249,8 +282,11 @@ export async function runModerationReminder(
     sent: 0,
     wouldSend: 0,
     skippedNoAddress: 0,
+    skippedUnconfirmed: 0,
+    skippedSuppressed: 0,
     skippedNotClaimed: 0,
     failed: 0,
+    suppressed: 0,
     aborted: null,
     budget,
   };
@@ -273,15 +309,51 @@ export async function runModerationReminder(
       continue;
     }
 
-    const to = await ports.address(row.profile_id);
-    if (!to) {
+    /*
+     * The same three questions the member digest asks, and the reasoning is
+     * identical even though the recipient is the operator rather than a member.
+     *
+     * The confirmation check is not ceremony here either: a moderator is
+     * enrolled by a service-role write against an allowlist of ADDRESSES, so
+     * a typo in that allowlist produces an `auth.users` row with an
+     * unconfirmed address that matches, and the queue reminder would go to
+     * whoever owns the address that was typed by mistake. It would carry no
+     * member data -- the reminder deliberately contains a count and a link and
+     * nothing else -- but it would hand a stranger the address of the admin
+     * dashboard.
+     */
+    const resolved = await ports.address(row.profile_id);
+    if (!resolved || !resolved.email) {
       await ports.finish({ id, status: "skipped", reason: "no_address" });
       summary.skippedNoAddress++;
       continue;
     }
 
+    if (!mayEmail(resolved)) {
+      await ports.finish({ id, status: "skipped", reason: "unconfirmed_email" });
+      summary.skippedUnconfirmed++;
+      continue;
+    }
+
+    const to = resolved.email;
+
+    if (await ports.suppressed(to)) {
+      await ports.finish({ id, status: "skipped", reason: "suppressed" });
+      summary.skippedSuppressed++;
+      continue;
+    }
+
     const email = renderReminder(row, options.siteUrl);
-    let result = { status: 0, providerId: null as string | null, reason: "not_attempted" as string | null };
+    /* Typed rather than inferred: the port's fields are optional, and an
+       inferred shape from this initialiser would be narrower than what `send`
+       is allowed to return. */
+    let result: {
+      status: number;
+      providerId?: string | null;
+      reason?: string | null;
+      name?: string | null;
+    } = { status: 0, providerId: null, reason: "not_attempted", name: null };
+    let recipientDead: SuppressionReason | null = null;
 
     for (let attempt = 0; mayRetry(attempt, maxAttempts); attempt++) {
       result = await ports.send({
@@ -293,7 +365,10 @@ export async function runModerationReminder(
       });
       if (result.status >= 200 && result.status < 300) break;
       if (shouldAbortBatch(result.status)) break;
-      if (isPermanentFailure(result.status)) break;
+      if (isPermanentFailure(result.status)) {
+        recipientDead = recipientFailureReason(result.status, result.name, result.reason);
+        break;
+      }
     }
 
     if (result.status >= 200 && result.status < 300) {
@@ -302,6 +377,18 @@ export async function runModerationReminder(
     } else {
       await ports.finish({ id, status: "failed", reason: result.reason ?? `http_${result.status}` });
       summary.failed++;
+
+      if (recipientDead) {
+        await ports.suppress({
+          email: to,
+          reason: recipientDead,
+          detail: `reminder/${result.status}`,
+          profileId: row.profile_id,
+        });
+        summary.suppressed++;
+        ports.log("reminder_suppressed", { reason: recipientDead, status: result.status });
+      }
+
       if (shouldAbortBatch(result.status)) {
         summary.aborted = result.status === 429 ? "rate_limited" : "provider_error";
         break;
