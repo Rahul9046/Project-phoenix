@@ -228,11 +228,32 @@ function recipients(data: ResendEventData | null | undefined): string[] {
  * a signal gets and needs no sub-type: there is no version of it that means
  * "send me more".
  *
+ * `email.suppressed` is the provider refusing to send at all, because the
+ * address is already on ITS list. Resend: "occurs whenever the email is
+ * suppressed by Resend."
+ *
+ * ❗ That event is the only signal there is once the two lists have diverged,
+ * and it was missed in the first version of this file. The others are reports
+ * of something that happened to a message; this one is a report that no message
+ * was sent, so no bounce will ever follow it. Divergence is reachable rather
+ * than theoretical: `notification_suppressions` cascades with the account and
+ * Resend's list deliberately outlives one, so an address that bounced, was
+ * deleted with its account, and registered again is on the provider's list and
+ * absent from this one. Without this branch the worker would claim a slot, call
+ * the provider, be answered 200, record a `sent` that never left Resend, and do
+ * it again every morning for ever -- the exact failure the webhook exists to
+ * prevent, arriving through the one door that was shut.
+ *
  * `email.delivered`, `email.opened`, `email.clicked`, `email.sent` and
  * `email.delivery_delayed` suppress nobody. Returning [] rather than throwing
  * matters: Resend sends whatever event types are enabled on the endpoint, so an
  * unknown type must be a no-op rather than a 500 that makes the provider retry
  * it for hours.
+ *
+ * Deliberately NOT handled: `suppression.added` and `suppression.removed`.
+ * They are a different event family, this endpoint does not subscribe to them,
+ * and `suppression.removed` would be an UN-suppress -- which nothing here is
+ * allowed to do, by the same reasoning that gives the table no delete path.
  */
 export function suppressionsFromResendEvent(event: ResendEvent | null | undefined): Suppression[] {
   const type = typeof event?.type === "string" ? event.type : "";
@@ -243,6 +264,14 @@ export function suppressionsFromResendEvent(event: ResendEvent | null | undefine
       email,
       reason: "complaint" as SuppressionReason,
       detail: "email.complained",
+    }));
+  }
+
+  if (type === "email.suppressed") {
+    return recipients(data).map((email) => ({
+      email,
+      reason: "provider_suppressed" as SuppressionReason,
+      detail: "email.suppressed",
     }));
   }
 

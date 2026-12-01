@@ -174,6 +174,57 @@ test("a complaint suppresses, and needs no sub-type", () => {
   assert.equal(out[0].detail, "email.complained");
 });
 
+test("❗ a provider suppression is recorded, because no bounce will follow it", () => {
+  // The endpoint subscribes to this and the first version of the code dropped
+  // it. It is the only signal available once Resend's list and this one have
+  // diverged: the send never happens, so there is no bounce to learn from.
+  const out = suppressionsFromResendEvent({
+    type: "email.suppressed",
+    data: { to: ["gone@example.com"], email_id: "x" },
+  });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].email, "gone@example.com");
+  assert.equal(out[0].reason, "provider_suppressed");
+  assert.equal(out[0].detail, "email.suppressed");
+});
+
+test("a provider suppression needs no bounce block, and ignores one if sent", () => {
+  // Unlike email.bounced it carries no bounce.type, so a reader that demanded
+  // one would silently drop every event of this kind.
+  assert.equal(
+    suppressionsFromResendEvent({ type: "email.suppressed", data: { to: ["a@example.com"] } })
+      .length,
+    1,
+  );
+  assert.equal(
+    suppressionsFromResendEvent({
+      type: "email.suppressed",
+      data: { to: ["a@example.com"], bounce: { type: "Transient" } },
+    }).length,
+    1,
+  );
+});
+
+test("a provider suppression normalises and de-duplicates its recipients", () => {
+  const out = suppressionsFromResendEvent({
+    type: "email.suppressed",
+    data: { to: [" GONE@Example.com ", "gone@example.com", "not-an-address", 7] },
+  });
+  assert.deepEqual(out.map((s) => s.email), ["gone@example.com"]);
+});
+
+test("❗ suppression.added and suppression.removed are NOT acted on", () => {
+  // A different event family this endpoint does not subscribe to -- and
+  // `removed` would be an un-suppress, which nothing here may do.
+  for (const type of ["suppression.added", "suppression.removed"]) {
+    assert.deepEqual(
+      suppressionsFromResendEvent({ type, data: { to: ["a@example.com"] } }),
+      [],
+      type,
+    );
+  }
+});
+
 test("events that are not failures suppress nobody", () => {
   for (const type of [
     "email.sent",
