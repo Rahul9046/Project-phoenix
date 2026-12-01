@@ -7,6 +7,7 @@ import {
   digestEnabledFrom,
   digestLocale,
   mayRetry,
+  memberDailyBudget,
   pacingDelayMs,
   remainingBudget,
   shouldAbortBatch,
@@ -296,4 +297,55 @@ test("anything unrecognised falls back to English rather than throwing", () => {
   for (const value of [null, undefined, "", "fr", "en-IN", "HI", "zz"]) {
     assert.equal(digestLocale(value), "en", `${String(value)} must fall back to English`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// The member-digest-only ceiling, which is what makes the pilot a pilot
+// ---------------------------------------------------------------------------
+
+const CAPS = {
+  dailyCap: 30,
+  monthlyCap: 900,
+  authReserveDaily: 70,
+  providerDailyLimit: 100,
+  providerMonthlyLimit: 3000,
+};
+
+test("the pilot ceiling bounds member digests below the shared budget", () => {
+  assert.equal(memberDailyBudget(CAPS, 5, 0, 30), 5);
+  assert.equal(memberDailyBudget(CAPS, 5, 3, 30), 2);
+  assert.equal(memberDailyBudget(CAPS, 5, 5, 30), 0);
+});
+
+test("❗ the shared budget still wins when it is the smaller", () => {
+  // The pilot ceiling relaxes nothing. A provider allowance already spent is
+  // still spent, whatever the member cap says.
+  assert.equal(memberDailyBudget(CAPS, 5, 0, 2), 2);
+  assert.equal(memberDailyBudget(CAPS, 5, 0, 0), 0);
+});
+
+test("a cap already exceeded is zero, never negative", () => {
+  // A negative budget is the kind of number some later arithmetic turns back
+  // into permission.
+  assert.equal(memberDailyBudget(CAPS, 5, 9, 30), 0);
+});
+
+test("❗ an absent member cap means no EXTRA restriction, not zero and not five", () => {
+  /*
+   * The opposite convention from the kill switch, deliberately. A missing
+   * switch must read as off, because the cost of guessing wrong is email
+   * nobody consented to. A missing per-kind cap is a different question: the
+   * shared caps are still in force, so guessing wrong only means the pilot is
+   * larger than intended -- while guessing zero would make a worker deployed
+   * before this key existed send nothing and look like a quiet day.
+   */
+  assert.equal(memberDailyBudget(CAPS, null, 0, 30), 30, "falls back to the shared daily cap");
+  assert.equal(memberDailyBudget(CAPS, undefined, 0, 30), 30);
+  assert.equal(memberDailyBudget(CAPS, Number.NaN, 0, 30), 30);
+  assert.equal(memberDailyBudget(CAPS, null, 25, 5), 5, "and the shared budget still binds");
+});
+
+test("a member cap of zero stops the member digest and nothing else", () => {
+  // The way to pause member email without touching the moderator reminder.
+  assert.equal(memberDailyBudget(CAPS, 0, 0, 30), 0);
 });

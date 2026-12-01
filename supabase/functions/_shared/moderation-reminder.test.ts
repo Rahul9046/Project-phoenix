@@ -8,6 +8,7 @@ import {
   runModerationReminder,
   waitedFor,
 } from "./moderation-reminder.ts";
+import type { ResolvedAddress, SuppressionReason } from "./suppression.ts";
 
 /**
  * The moderator reminder, against a fake Resend.
@@ -28,13 +29,18 @@ function harness(options: {
   usage?: { today: number; thisMonth: number };
   authToday?: number;
   claim?: (profileId: string, kind: string, cap: number) => number | null;
-  address?: (profileId: string) => string | null;
-  send?: (to: string, attempt: number) => { status: number; providerId?: string | null; reason?: string | null };
+  address?: (profileId: string) => ResolvedAddress | null;
+  suppressed?: (email: string) => boolean;
+  send?: (
+    to: string,
+    attempt: number,
+  ) => { status: number; providerId?: string | null; reason?: string | null; name?: string | null };
 }) {
   const mailbox: { to: string; subject: string; text: string; idempotencyKey: string }[] = [];
   const claims: { id: string; kind: string; cap: number }[] = [];
   const finishes: { id: number; status: string; reason?: string | null }[] = [];
   const waits: number[] = [];
+  const suppressions: { email: string; reason: SuppressionReason; profileId: string }[] = [];
   let sendCount = 0;
   let nextId = 1;
 
@@ -47,7 +53,12 @@ function harness(options: {
       claims.push({ id, kind, cap });
       return options.claim ? options.claim(id, kind, cap) : nextId++;
     },
-    address: async (id) => (options.address ? options.address(id) : `${id}@example.invalid`),
+    address: async (id) =>
+      options.address ? options.address(id) : { email: `${id}@example.invalid`, confirmed: true },
+    suppressed: async (email) => (options.suppressed ? options.suppressed(email) : false),
+    suppress: async (input) => {
+      suppressions.push({ email: input.email, reason: input.reason, profileId: input.profileId });
+    },
     send: async ({ to, subject, text, idempotencyKey }) => {
       const result = options.send ? options.send(to, sendCount++) : { status: 200, providerId: "re_1" };
       if (result.status >= 200 && result.status < 300) {
@@ -64,7 +75,7 @@ function harness(options: {
     log: () => {},
   };
 
-  return { ports, mailbox, claims, finishes, waits };
+  return { ports, mailbox, claims, finishes, waits, suppressions };
 }
 
 let seq = 0;
@@ -298,4 +309,69 @@ test("the subject carries the count, unlike the member digest's", () => {
   // Opposite reasoning in each case, and deliberately so: a member's subject is
   // visible on a lock screen somebody else may read, a moderator's is the point.
   assert.match(renderReminder({ pending: 7, oldest_hours: 1 }, "https://eraya.app").subject, /\b7\b/);
+});
+
+// ---------------------------------------------------------------------------
+// A confirmed address, and a live one
+// ---------------------------------------------------------------------------
+
+test("❗ a moderator whose address was never confirmed is not emailed", async () => {
+  /*
+   * Not ceremony. A moderator is enrolled by writing an ADDRESS into
+   * `ops_config.moderation_admins`, so a typo there matches whatever account
+   * happens to hold the mistyped address. The reminder carries no member data
+   * -- a count and a link, deliberately -- but it would hand a stranger the
+   * address of the admin dashboard.
+   */
+  const h = harness({
+    moderators: [moderator({ pending: 3 })],
+    address: (id) => ({ email: `${id}@example.invalid`, confirmed: false }),
+  });
+
+  const summary = await runModerationReminder(h.ports, RUN);
+
+  assert.equal(summary.sent, 0);
+  assert.equal(summary.skippedUnconfirmed, 1);
+  assert.equal(summary.skippedNoAddress, 0, "distinct from a missing address: this one is fixable");
+  assert.equal(h.mailbox.length, 0);
+  assert.equal(h.finishes[0].reason, "unconfirmed_email");
+});
+
+test("a suppressed moderator address is not written to", async () => {
+  const h = harness({ moderators: [moderator()], suppressed: () => true });
+
+  const summary = await runModerationReminder(h.ports, RUN);
+
+  assert.equal(summary.sent, 0);
+  assert.equal(summary.skippedSuppressed, 1);
+  assert.equal(h.mailbox.length, 0);
+  assert.equal(h.finishes[0].reason, "suppressed");
+});
+
+test("a recipient-level rejection suppresses the moderator's address", async () => {
+  const row = moderator();
+  const h = harness({
+    moderators: [row],
+    send: () => ({ status: 422, name: "invalid_to_address", reason: "invalid" }),
+  });
+
+  const summary = await runModerationReminder(h.ports, RUN);
+
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.suppressed, 1);
+  assert.equal(h.suppressions[0].profileId, row.profile_id);
+  assert.equal(h.suppressions[0].reason, "invalid_address");
+});
+
+test("a message-level permanent failure suppresses no moderator", async () => {
+  const h = harness({
+    moderators: [moderator()],
+    send: () => ({ status: 422, name: "validation_error", reason: "domain not verified" }),
+  });
+
+  const summary = await runModerationReminder(h.ports, RUN);
+
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.suppressed, 0);
+  assert.equal(h.suppressions.length, 0);
 });

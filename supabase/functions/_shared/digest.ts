@@ -132,6 +132,53 @@ export type Caps = {
   providerMonthlyLimit: number;
 };
 
+/**
+ * How many MEMBER digests may still go out, as distinct from how many emails
+ * of any kind may.
+ *
+ * ---------------------------------------------------------------------------
+ * Why a second, narrower ceiling exists at all
+ * ---------------------------------------------------------------------------
+ * Every other cap here is shared, because the Resend allowance is shared. That
+ * is right for protecting the provider and wrong for a pilot.
+ *
+ * The first days of this feature are meant to send FIVE member digests, so
+ * that the first thing anybody learns about an email nobody has ever received
+ * is learned from five people rather than from thirty. Lowering the shared
+ * daily cap to five would do that -- and would also silence the moderator
+ * reminder, because the member digest runs first and would take the whole
+ * allowance before the reminder asked for any of it. Moderation is live, a
+ * photograph is invisible until a person approves it, and nothing else tells
+ * that person a photograph has arrived. Starving that to run a cautious pilot
+ * trades a small risk for a real one.
+ *
+ * So: this bounds the member digest, the shared caps still bound everything,
+ * and the answer is the smaller. Raising the pilot afterwards is one update
+ * with no deploy.
+ *
+ * ---------------------------------------------------------------------------
+ * Absent means "no extra restriction", not "zero" and not "five"
+ * ---------------------------------------------------------------------------
+ * The opposite of the convention `digestEnabledFrom` follows, and deliberately.
+ * A missing kill switch must read as off, because the cost of guessing wrong is
+ * email nobody consented to. A missing per-kind cap is a different question:
+ * the shared caps are still in force, so the cost of guessing wrong is only
+ * that the pilot is not as small as intended -- while guessing "zero" would
+ * make a worker deployed before this key existed send nothing at all and look
+ * like a quiet day.
+ */
+export function memberDailyBudget(
+  caps: Caps,
+  memberCap: number | null | undefined,
+  digestsSentToday: number,
+  sharedBudget: number,
+): number {
+  const cap = memberCap === null || memberCap === undefined || !Number.isFinite(memberCap)
+    ? caps.dailyCap
+    : memberCap;
+  return Math.max(0, Math.min(sharedBudget, cap - digestsSentToday));
+}
+
 export type Usage = {
   digestsToday: number;
   digestsThisMonth: number;

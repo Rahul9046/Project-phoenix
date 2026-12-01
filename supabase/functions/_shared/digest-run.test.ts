@@ -4,9 +4,11 @@ import { test } from "node:test";
 import {
   type DigestCandidate,
   type DigestPorts,
+  type ResolvedAddress,
   type SendResult,
   runDigest,
 } from "./digest-run.ts";
+import type { SuppressionReason } from "./suppression.ts";
 
 /**
  * One digest run, against a fake database and a fake Resend.
@@ -38,16 +40,25 @@ type Harness = {
   finishes: { id: number; status: string; counts?: unknown; reason?: string | null }[];
   waits: number[];
   ceilings: (number | undefined)[];
+  /** Addresses the run asked about, and the ones it added to the list. */
+  asked: string[];
+  suppressions: { email: string; reason: SuppressionReason; detail: string; profileId: string }[];
 };
 
 function harness(options: {
   settings?: Record<string, string | null>;
   candidates?: DigestCandidate[];
-  usage?: { today: number; thisMonth: number };
+  usage?: { today: number; thisMonth: number; todayDigests?: number };
   authToday?: number;
   /** Return null to simulate another worker already holding today's slot. */
   claim?: (profileId: string, attempt: number, dayCeiling?: number) => number | null;
-  address?: (profileId: string) => string | null;
+  /**
+   * What the identity system reports. Defaults to a CONFIRMED address, which
+   * is what every account in production has -- a test about the confirmation
+   * gate says otherwise explicitly.
+   */
+  address?: (profileId: string) => ResolvedAddress | null;
+  suppressed?: (email: string) => boolean;
   send?: (to: string, attempt: number) => SendResult;
 }): Harness {
   const mailbox: Harness["mailbox"] = [];
@@ -55,6 +66,8 @@ function harness(options: {
   const finishes: Harness["finishes"] = [];
   const waits: number[] = [];
   const ceilings: number[] = [];
+  const asked: string[] = [];
+  const suppressions: Harness["suppressions"] = [];
   let claimCount = 0;
   let sendCount = 0;
   let nextId = 1;
@@ -73,7 +86,16 @@ function harness(options: {
       return result;
     },
     address: async (profileId) =>
-      options.address ? options.address(profileId) : `${profileId}@example.invalid`,
+      options.address
+        ? options.address(profileId)
+        : { email: `${profileId}@example.invalid`, confirmed: true },
+    suppressed: async (email) => {
+      asked.push(email);
+      return options.suppressed ? options.suppressed(email) : false;
+    },
+    suppress: async (input) => {
+      suppressions.push(input);
+    },
     send: async ({ to, subject, idempotencyKey, oneClickUrl }) => {
       const result = options.send ? options.send(to, sendCount++) : { status: 200, providerId: "re_1" };
       if (result.status >= 200 && result.status < 300) {
@@ -95,7 +117,7 @@ function harness(options: {
     log: () => {},
   };
 
-  return { ports, mailbox, claims, finishes, waits, ceilings };
+  return { ports, mailbox, claims, finishes, waits, ceilings, asked, suppressions };
 }
 
 let seq = 0;
@@ -350,7 +372,8 @@ test("an account deleted between the query and the send is skipped cleanly", asy
   const present = candidate({ interests: 2 });
   const h = harness({
     candidates: [gone, present],
-    address: (id) => (id === gone.profile_id ? null : `${id}@example.invalid`),
+    address: (id) =>
+      id === gone.profile_id ? null : { email: `${id}@example.invalid`, confirmed: true },
   });
 
   const summary = await runDigest(h.ports, RUN);
@@ -615,4 +638,295 @@ test("a claim refused by the database's cap is not a send", async () => {
   assert.equal(summary.sent, 1);
   assert.equal(summary.skippedNotClaimed, 1);
   assert.equal(h.mailbox.length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// A confirmed address
+// ---------------------------------------------------------------------------
+
+test("an unconfirmed address is skipped, and recorded as its own reason", async () => {
+  /*
+   * `auth.users.email` is populated the moment the row exists, which is before
+   * anybody has proved they can receive mail there. What would be sent to it is
+   * a report of who is interested in whom, so the proof is required rather than
+   * assumed -- even though every account in production today happens to have
+   * it.
+   */
+  const h = harness({
+    candidates: [candidate({ interests: 3 })],
+    address: (id) => ({ email: `${id}@example.invalid`, confirmed: false }),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.sent, 0);
+  assert.equal(summary.skippedUnconfirmed, 1);
+  assert.equal(summary.skippedNoAddress, 0, "an unconfirmed address is not a missing one");
+  assert.equal(h.mailbox.length, 0);
+  assert.equal(h.finishes[0].status, "skipped");
+  assert.equal(h.finishes[0].reason, "unconfirmed_email");
+});
+
+test("one unconfirmed member does not stop the confirmed ones", async () => {
+  const unconfirmed = candidate({ interests: 1 });
+  const confirmed = candidate({ interests: 1 });
+  const h = harness({
+    candidates: [unconfirmed, confirmed],
+    address: (id) => ({
+      email: `${id}@example.invalid`,
+      confirmed: id !== unconfirmed.profile_id,
+    }),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.sent, 1);
+  assert.equal(summary.skippedUnconfirmed, 1);
+  assert.equal(h.mailbox.length, 1);
+  assert.match(h.mailbox[0].to, new RegExp(`^${confirmed.profile_id}@`));
+});
+
+test("a malformed address is refused even when it is marked confirmed", async () => {
+  // Belt and braces: `mayEmail` checks the shape too, so a column holding
+  // something that is not an address cannot be handed to the provider.
+  const h = harness({
+    candidates: [candidate({ interests: 1 })],
+    address: () => ({ email: "not-an-address", confirmed: true }),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.sent, 0);
+  assert.equal(summary.skippedUnconfirmed, 1);
+  assert.equal(h.mailbox.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Suppression
+// ---------------------------------------------------------------------------
+
+test("a suppressed address is never written to", async () => {
+  const h = harness({
+    candidates: [candidate({ interests: 4 })],
+    suppressed: () => true,
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.sent, 0);
+  assert.equal(summary.skippedSuppressed, 1);
+  assert.equal(h.mailbox.length, 0);
+  assert.equal(h.finishes[0].status, "skipped");
+  assert.equal(h.finishes[0].reason, "suppressed");
+});
+
+test("the suppression question is asked about the resolved address, per member", async () => {
+  /*
+   * Not about the profile id, and not once for the batch. The candidate query
+   * knows no addresses, so this is the layer that still holds when the address
+   * on the account is not the one the query matched.
+   */
+  const a = candidate({ interests: 1 });
+  const b = candidate({ interests: 1 });
+  const h = harness({
+    candidates: [a, b],
+    suppressed: (email) => email === `${b.profile_id}@example.invalid`,
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.deepEqual(h.asked, [`${a.profile_id}@example.invalid`, `${b.profile_id}@example.invalid`]);
+  assert.equal(summary.sent, 1);
+  assert.equal(summary.skippedSuppressed, 1);
+});
+
+test("a recipient-level rejection adds the address to the list", async () => {
+  const row = candidate({ interests: 1 });
+  const h = harness({
+    candidates: [row],
+    send: () => ({
+      status: 422,
+      name: "invalid_to_address",
+      reason: "The to address is invalid",
+    }),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.suppressed, 1);
+  assert.equal(h.suppressions.length, 1);
+  assert.equal(h.suppressions[0].email, `${row.profile_id}@example.invalid`);
+  assert.equal(h.suppressions[0].reason, "invalid_address");
+  assert.equal(h.suppressions[0].profileId, row.profile_id);
+  assert.equal(h.finishes[0].status, "failed");
+});
+
+test("❗ a permanent failure that does NOT name the recipient suppresses nobody", async () => {
+  /*
+   * The expensive mistake in this feature, and the reason the rule is an
+   * allowlist rather than "4xx means dead".
+   *
+   * A bad `from` domain, a rejected sender, a malformed subject: all of them
+   * are permanent, all of them fail for EVERY recipient, and all of them would
+   * -- on one configuration mistake -- retire the whole list. Nobody would
+   * notice, because nothing in the product shows a member that they are
+   * suppressed, and the recovery is a `delete` somebody has to think of.
+   *
+   * So the batch still stops retrying this message, and the address survives.
+   */
+  const rows = [candidate({ interests: 1 }), candidate({ interests: 1 })];
+  const h = harness({
+    candidates: rows,
+    send: () => ({
+      status: 422,
+      name: "validation_error",
+      reason: "The eraya.app domain is not verified",
+    }),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.failed, 2, "both messages fail");
+  assert.equal(summary.suppressed, 0, "and neither address is retired");
+  assert.equal(h.suppressions.length, 0);
+});
+
+test("a rate limit suppresses nobody", async () => {
+  // 429 is "not now". Reading it as "not ever" would, during one bad minute,
+  // permanently silence everybody the worker happened to reach.
+  const h = harness({
+    candidates: [candidate({ interests: 1 }), candidate({ interests: 1 })],
+    send: () => ({ status: 429, reason: "Too many requests" }),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.aborted, "rate_limited");
+  assert.equal(summary.suppressed, 0);
+  assert.equal(h.suppressions.length, 0);
+});
+
+test("a transport failure that never reached the provider suppresses nobody", async () => {
+  const h = harness({
+    candidates: [candidate({ interests: 1 })],
+    send: () => ({ status: 0, reason: "fetch_failed" }),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.suppressed, 0);
+});
+
+test("a hard bounce reported in the send response is recorded as one", async () => {
+  const h = harness({
+    candidates: [candidate({ interests: 1 })],
+    send: () => ({ status: 400, name: "bad_request", reason: "Mailbox does not exist" }),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.suppressed, 1);
+  assert.equal(h.suppressions[0].reason, "hard_bounce");
+});
+
+test("a dry run asks nothing about addresses and suppresses nobody", async () => {
+  const h = harness({
+    candidates: [candidate({ interests: 2 }), candidate({ interests: 2 })],
+    suppressed: () => true,
+  });
+
+  const summary = await runDigest(h.ports, { ...RUN, dryRun: true });
+
+  assert.equal(summary.wouldSend, 2);
+  assert.equal(summary.sent, 0);
+  assert.equal(h.asked.length, 0, "a dry run resolves no addresses at all");
+  assert.equal(h.claims.length, 0);
+  assert.equal(h.suppressions.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// The pilot ceiling, in a real run
+// ---------------------------------------------------------------------------
+
+test("❗ the pilot cap stops the loop at five, with thirty still allowed overall", async () => {
+  const h = harness({
+    settings: {
+      ...ON,
+      activity_digest_daily_cap: "30",
+      activity_digest_member_daily_cap: "5",
+    },
+    candidates: Array.from({ length: 12 }, () => candidate({ interests: 1 })),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.sent, 5);
+  assert.equal(summary.aborted, "budget");
+  assert.equal(summary.budget, 5);
+  assert.equal(h.mailbox.length, 5);
+});
+
+test("❗ the claim is told the SHARED ceiling, not the pilot one", async () => {
+  /*
+   * The distinction that keeps the moderator reminder alive during the pilot.
+   * The loop stops at five, but the number handed to the database is the day's
+   * real allowance -- so the reminder, which claims against the same cap after
+   * the digest finishes, is not refused by a limit meant for member email.
+   */
+  const h = harness({
+    settings: {
+      ...ON,
+      activity_digest_daily_cap: "30",
+      activity_digest_member_daily_cap: "5",
+    },
+    usage: { today: 2, thisMonth: 2 },
+    candidates: [candidate({ interests: 1 })],
+  });
+
+  await runDigest(h.ports, RUN);
+
+  for (const ceiling of h.ceilings) {
+    assert.equal(ceiling, 30, "2 already spent + 28 shared left, not the pilot's 5");
+  }
+});
+
+test("digests already sent today count against the pilot, reminders do not", async () => {
+  const h = harness({
+    settings: { ...ON, activity_digest_daily_cap: "30", activity_digest_member_daily_cap: "5" },
+    // Four notifications today, but only three of them were member digests.
+    usage: { today: 4, thisMonth: 4, todayDigests: 3 },
+    candidates: Array.from({ length: 6 }, () => candidate({ interests: 1 })),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.budget, 2, "five minus the three digests, not minus all four");
+  assert.equal(summary.sent, 2);
+});
+
+test("an absent pilot cap leaves the shared cap as the only ceiling", async () => {
+  const h = harness({
+    settings: { ...ON, activity_digest_daily_cap: "3", activity_digest_member_daily_cap: null },
+    candidates: Array.from({ length: 6 }, () => candidate({ interests: 1 })),
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.budget, 3);
+  assert.equal(summary.sent, 3);
+});
+
+test("a pilot cap of zero sends nothing and claims nothing", async () => {
+  const h = harness({
+    settings: { ...ON, activity_digest_member_daily_cap: "0" },
+    candidates: [candidate({ interests: 1 })],
+  });
+
+  const summary = await runDigest(h.ports, RUN);
+
+  assert.equal(summary.skipped, "budget_exhausted");
+  assert.equal(summary.sent, 0);
+  assert.equal(h.claims.length, 0);
 });

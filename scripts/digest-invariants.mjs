@@ -241,10 +241,28 @@ check(
     cand,
   ),
 );
+/*
+ * ❗ This used to read `!/\bemail\b/.test(cand)` -- "the word does not appear".
+ * That was a true proxy until the query had to JOIN `auth.users` to read
+ * `email_confirmed_at`, at which point the proxy failed while the property it
+ * stood for still held.
+ *
+ * So assert the property: no address column is DECLARED in the returns table,
+ * and no address is in the final select list. Both halves matter -- the
+ * declaration is the contract a caller reads, and the select list is what
+ * actually leaves the database.
+ */
+const declared = cand.slice(0, cand.indexOf("language sql"));
+const selected = cand.slice(cand.lastIndexOf("select e.id"));
 check(
   "❗ no email address is returned by the candidates query",
-  !/\bemail\b/.test(cand),
+  !/\bemail\b/.test(declared) && !/\bemail\b/.test(selected),
   "a leak of this function's output must not be a leak of an address list",
+);
+check(
+  "...though it does read auth.users to check the address was confirmed",
+  /email_confirmed_at is not null/.test(cand),
+  "reading a column and returning it are different things, and only one is a leak",
 );
 check(
   "the candidates query is service-role only",
@@ -748,13 +766,292 @@ check(
 );
 
 // ---------------------------------------------------------------------------
+section("Eligibility: a confirmed address, and not a suppressed one");
+// ---------------------------------------------------------------------------
+
+const candidateFn = fn("public.activity_digest_candidates");
+const reminderFn = fn("public.moderation_reminder_candidates");
+
+check(
+  "the candidate query asks `auth.users` for confirmation",
+  !!candidateFn && /email_confirmed_at is not null/.test(candidateFn.text),
+  "`email` is populated before any proof of receipt; `email_confirmed_at` is the proof",
+);
+check(
+  "❗ and still selects no address",
+  !!candidateFn && !/select[\s\S]*u\.email\b(?![_a-z])/.test(
+    candidateFn.text.slice(candidateFn.text.indexOf("select e.id")),
+  ),
+  "a leak of this function's output must not be a leak of an address list",
+);
+check(
+  "the candidate query excludes a suppressed member",
+  !!candidateFn && /notification_suppressions/.test(candidateFn.text),
+);
+check(
+  "by profile AND by the hash of the address on the account",
+  !!candidateFn &&
+    /s\.profile_id = p\.id/.test(candidateFn.text) &&
+    /s\.email_hash = public\.notification_email_hash/.test(candidateFn.text),
+  "the second catches a member who changed their address to one already suppressed",
+);
+check(
+  "the moderator reminder requires a confirmed address too",
+  !!reminderFn && /email_confirmed_at is not null/.test(reminderFn.text),
+  "a moderator is enrolled by ADDRESS, so a typo matches whoever holds it",
+);
+check(
+  "and excludes a suppressed moderator",
+  !!reminderFn && /notification_suppressions/.test(reminderFn.text),
+);
+
+// ---------------------------------------------------------------------------
+section("The suppression list");
+// ---------------------------------------------------------------------------
+
+const SUPP = "20261201100100_notification_suppressions.sql";
+const supp = sql.find((f) => f.file === SUPP);
+const suppText = supp ? strip(supp.text) : "";
+
+check("the suppression migration exists", !!supp, SUPP);
+check(
+  "it is the newest migration",
+  files[files.length - 1] === SUPP,
+  `newest is ${files[files.length - 1]}`,
+);
+check(
+  "❗ the list stores a hash, never an address",
+  /email_hash text not null/.test(suppText) &&
+    !/\bemail text\b/.test(suppText.slice(suppText.indexOf("create table public.notification_suppressions"), suppText.indexOf("create index notification_suppressions_by_hash"))),
+  "the table needs to answer 'is this one on the list', which needs no plaintext",
+);
+check(
+  "the hash is SHA-256 of the lowercased, trimmed address",
+  /digest\(lower\(btrim\(p_email\)\), 'sha256'\)/.test(suppText),
+);
+check(
+  "❗ and nothing else is folded",
+  !/replace\(.*'\.'/.test(suppText) && !/split_part\(.*'\+'/.test(suppText),
+  "dot and plus folding are one provider's convention and would conflate distinct people",
+);
+check(
+  "the list is service-role only: RLS on, every grant revoked",
+  /alter table public\.notification_suppressions enable row level security/.test(suppText) &&
+    /revoke all on public\.notification_suppressions from public, anon, authenticated/.test(suppText),
+);
+check(
+  "it carries no RLS policy at all",
+  !/create policy[^;]*notification_suppressions/.test(suppText),
+  "whether Eraya can still reach somebody is not a member-facing fact",
+);
+check(
+  "a suppression goes with the account",
+  /references public\.profiles \(id\) on delete cascade/.test(suppText),
+  "keyed on the profile, so it creates no retention category beyond deletion",
+);
+check(
+  "❗ the migration defines no way to REMOVE a suppression",
+  !/create or replace function public\.(un|remove_|clear_|delete_)[a-z_]*suppress/i.test(suppText) &&
+    !/delete from public\.notification_suppressions/i.test(suppText),
+  "the failure mode of a convenient one is somebody emptying the list to fix a quiet digest",
+);
+for (const name of [
+  "notification_email_hash(text)",
+  "notification_email_suppressed(text)",
+  "suppress_notification_email(text, text, text, uuid)",
+  "digest_sent_count_for_kind(text)",
+]) {
+  check(
+    `${name.split("(")[0]} is revoked from public, anon and authenticated`,
+    new RegExp(
+      `revoke execute on function public\\.${name.replace(/[.()]/g, "\\$&")} from public, anon, authenticated`,
+    ).test(suppText),
+    "create function grants EXECUTE to PUBLIC, and anon inherits it",
+  );
+}
+check(
+  "the reason is constrained to the closed set the code uses",
+  /check \(reason in \('hard_bounce', 'complaint', 'invalid_address', 'provider_suppressed', 'manual'\)\)/.test(
+    suppText,
+  ),
+  "an unrecognised reason must RAISE rather than be recorded as something untrue",
+);
+check(
+  "❗ the migration opens no switch",
+  !/update public\.ops_config set value = 'true'/.test(suppText) &&
+    !/activity_digest_enabled', 'true'/.test(suppText) &&
+    !/moderation_reminder_enabled', 'true'/.test(suppText),
+  "applying it must change what WOULD be sent and send nothing",
+);
+check(
+  "and creates no schedule and installs no extension",
+  !/cron\.schedule|create extension/.test(suppText),
+);
+
+// ---------------------------------------------------------------------------
+section("The pilot ceiling");
+// ---------------------------------------------------------------------------
+
+check(
+  "the member-only daily cap is five",
+  /\('activity_digest_member_daily_cap', '5'::jsonb\)/.test(suppText),
+);
+check(
+  "❗ it is a SECOND function, not a changed return type",
+  /create or replace function public\.digest_sent_count_for_kind/.test(suppText) &&
+    !/drop function[^;]*digest_sent_counts/.test(suppText),
+  "`create or replace` refuses a changed return type, and a drop takes the grants with it",
+);
+check(
+  "the shared counts function is left exactly as deployed",
+  !/create or replace function public\.digest_sent_counts/.test(suppText),
+  "so a worker already deployed keeps reading what it reads today",
+);
+const runText = readFileSync(
+  join(ROOT, "supabase/functions/_shared/digest-run.ts"),
+  "utf8",
+);
+check(
+  "❗ the claim is told the SHARED ceiling, not the pilot one",
+  /const dayCeiling = usage\.today \+ sharedBudget/.test(runText),
+  "passing the pilot ceiling would make a five-a-day pilot refuse the moderator reminder",
+);
+
+// ---------------------------------------------------------------------------
+section("Scheduler authentication");
+// ---------------------------------------------------------------------------
+
+const toml = readFileSync(join(ROOT, "supabase/config.toml"), "utf8");
+
+/*
+ * ❗ Each block read only as far as the NEXT section header.
+ *
+ * The first version of this check matched `verify_jwt = false` within 400
+ * characters of `[functions.activity-digest]` -- and found it, in the
+ * `[functions.resend-webhook]` block underneath. It reported the digest worker
+ * as unauthenticated when the file said the opposite. A regex that can read
+ * one section's value out of another section is not checking configuration.
+ */
+const tomlBlock = (name) => {
+  const start = toml.indexOf(`[functions.${name}]`);
+  if (start === -1) return null;
+  const next = toml.indexOf("\n[", start + 1);
+  return toml.slice(start, next === -1 ? toml.length : next);
+};
+const digestBlock = tomlBlock("activity-digest");
+const hookBlock = tomlBlock("resend-webhook");
+
+check(
+  "config.toml states verify_jwt for the digest worker",
+  !!digestBlock && /verify_jwt = true/.test(digestBlock),
+  "it was absent, so the default applied and nothing said so",
+);
+check(
+  "❗ and it is true, not false",
+  !!digestBlock && !/verify_jwt = false/.test(digestBlock),
+  "turning verification off removes a gate in order to repair a missing header",
+);
+check(
+  "the bounce webhook is public, because Resend holds no session",
+  !!hookBlock && /verify_jwt = false/.test(hookBlock),
+);
+check(
+  "the runbook's schedule sends an Authorization header",
+  /'Authorization',\s*\n?\s*'Bearer '/.test(doc),
+  "secret alone is 401 UNAUTHORIZED_NO_AUTH_HEADER from the gateway",
+);
+check(
+  "and reads it from Vault rather than inlining it",
+  /vault\.decrypted_secrets[\s\S]{0,200}ERAYA_ANON_KEY|ERAYA_ANON_KEY[\s\S]{0,200}vault\.decrypted_secrets/.test(
+    doc,
+  ),
+);
+check(
+  "the manual curl sends it too",
+  /curl[\s\S]{0,300}Authorization: Bearer <anon key>/.test(doc),
+  "the dry-run step was the other place the header was missing",
+);
+/* The ARGUMENTS, not the prose. The file explains at length why the flag was
+   removed, so a plain grep for the flag finds the explanation and fails. */
+const probeSrc = readFileSync(join(ROOT, "scripts/digest-function-probe.mjs"), "utf8");
+const serveArgs = probeSrc.slice(
+  probeSrc.indexOf('["supabase", "functions", "serve"'),
+  probeSrc.indexOf("]", probeSrc.indexOf('["supabase", "functions", "serve"')),
+);
+check(
+  "❗ the probe no longer serves with --no-verify-jwt",
+  serveArgs.length > 0 && !/--no-verify-jwt/.test(serveArgs),
+  "a harness more permissive than production cannot see a gate production has",
+);
+check(
+  "and it does drive the webhook endpoint too",
+  /functions\/v1\/resend-webhook/.test(probeSrc),
+);
+
+// ---------------------------------------------------------------------------
+section("The bounce webhook");
+// ---------------------------------------------------------------------------
+
+const hook = readFileSync(join(ROOT, "supabase/functions/resend-webhook/index.ts"), "utf8");
+
+check(
+  "it verifies the signature before parsing the body",
+  hook.indexOf("verifyResendSignature") < hook.indexOf("JSON.parse"),
+  "the signature covers the RAW bytes, so parsing and re-serialising first breaks it",
+);
+check(
+  "it reads the body as text, once",
+  /await request\.text\(\)/.test(hook) && !/await request\.json\(\)/.test(hook),
+);
+check(
+  "an unverified delivery is refused",
+  /return json\(\{ error: "unauthorized" \}, 401\)/.test(hook),
+);
+check(
+  "❗ and the reason goes to the log, not to the caller",
+  /log\("resend_webhook_refused", \{ reason: check\.reason/.test(hook) &&
+    /return json\(\{ error: "unauthorized" \}, 401\)/.test(hook) &&
+    !/json\(\{[^}]*reason[^}]*\}, 401\)/.test(hook),
+  "an endpoint that explains why a forgery failed is a tool for making a better one",
+);
+/*
+ * The address reaches the database -- `p_email: entry.email` is the whole
+ * operation -- so the property is not "the field is never referenced". It is
+ * that no `log(` call carries it.
+ */
+const logCalls = hook.match(/log\(\s*"[^"]+",\s*\{[\s\S]*?\}\s*\)/g) ?? [];
+check(
+  "❗ no address is ever logged",
+  logCalls.length > 0 && logCalls.every((call) => !/email|\bto\b/.test(call)),
+  "a log line naming who bounced would retain members' addresses where nothing else does",
+);
+check(
+  "and the address IS passed to the database, which is the point",
+  /p_email: entry\.email/.test(hook),
+);
+check(
+  "the secret comes from the environment, never a migration",
+  /Deno\.env\.get\("RESEND_WEBHOOK_SECRET"\)/.test(hook) &&
+    !/RESEND_WEBHOOK_SECRET/.test(suppText),
+);
+check(
+  "a verified event it does nothing with still answers 2xx",
+  /suppressions\.length === 0[\s\S]{0,200}return json\(\{ ok: true, suppressed: 0 \}\)/.test(hook),
+  "Resend retries a non-2xx for hours; an ignored event is a success",
+);
+check(
+  "but a failed WRITE answers 5xx so the delivery is retried",
+  /return json\(\{ error: "write_failed" \}, 503\)/.test(hook),
+);
+
+// ---------------------------------------------------------------------------
 console.log("");
 if (failures.length === 0) {
   console.log(`${passed} of ${passed} invariants hold.`);
   console.log("");
   console.log("Structural only. These execute nothing. The decisions the worker");
-  console.log("makes are exercised for real by `npm test`; the SQL below them");
-  console.log("needs Docker, which this machine does not have.");
+  console.log("makes are exercised for real by `npm test`, the SQL by");
+  console.log("`npm run digest:local`, and the entry point by `npm run digest:serve`.");
   process.exit(0);
 }
 

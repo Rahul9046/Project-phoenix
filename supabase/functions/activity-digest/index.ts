@@ -2,8 +2,27 @@
  * The daily activity digest worker.
  *
  *   POST /functions/v1/activity-digest
- *   x-digest-secret: <ACTIVITY_DIGEST_CRON_SECRET>
+ *   Authorization: Bearer <anon key>          -- the gateway's gate
+ *   x-digest-secret: <ACTIVITY_DIGEST_CRON_SECRET>   -- this function's gate
  *   {"dry_run": true}   -- optional; decides everything, sends nothing
+ *
+ * ---------------------------------------------------------------------------
+ * ❗ TWO headers, and the first one is not optional
+ * ---------------------------------------------------------------------------
+ * There are two gates in front of this code and they belong to different
+ * things. Supabase's gateway requires a JWT -- `verify_jwt` defaults to true
+ * and `config.toml` now says so out loud -- and refuses with 401
+ * `UNAUTHORIZED_NO_AUTH_HEADER` before a single line below runs. Only then
+ * does `x-digest-secret` get looked at.
+ *
+ * The first version of the runbook sent the secret alone. Everything in this
+ * file was correct and the daily run would have returned 401 every morning
+ * for ever: no email, and nothing that notices the absence of one. Nothing in
+ * this file could have revealed that, which is why it is written here.
+ *
+ * The anon key is public by design -- it ships in every client bundle -- so
+ * sending it costs nothing and proves nothing on its own. It is the secret
+ * below that says "this is the scheduler".
  *
  * Deliberately thin. Every decision is in `_shared/digest.ts` and every step of
  * the sequence is in `_shared/digest-run.ts`, both of which are plain
@@ -73,6 +92,7 @@ const SETTING_KEYS = [
   "activity_digest_enabled",
   "activity_digest_default_optin",
   "activity_digest_daily_cap",
+  "activity_digest_member_daily_cap",
   "activity_digest_monthly_cap",
   "activity_digest_auth_reserve_daily",
   "activity_digest_max_attempts",
@@ -159,9 +179,30 @@ Deno.serve(async (request: Request) => {
     },
 
     async usage() {
-      const { data } = await db.rpc("digest_sent_counts");
-      const row = Array.isArray(data) ? data[0] : data;
-      return { today: Number(row?.today ?? 0), thisMonth: Number(row?.this_month ?? 0) };
+      /*
+       * Two calls, because the second question could not be answered by
+       * extending the first function: Postgres refuses to change a function's
+       * return type in place. See `digest_sent_count_for_kind`.
+       *
+       * ❗ `todayDigests` is left UNDEFINED when the second call fails, not
+       * zero. Zero would read as "no digests sent yet today" and hand the run
+       * the whole pilot allowance a second time; undefined makes
+       * `memberDailyBudget` fall back to the shared cap, which is still a real
+       * ceiling. Neither is ideal and one of them double-sends.
+       */
+      const [counts, kind] = await Promise.all([
+        db.rpc("digest_sent_counts"),
+        db.rpc("digest_sent_count_for_kind", { p_kind: "activity_digest" }),
+      ]);
+      const row = Array.isArray(counts.data) ? counts.data[0] : counts.data;
+      const perKind = Array.isArray(kind.data) ? kind.data[0] : kind.data;
+      return {
+        today: Number(row?.today ?? 0),
+        thisMonth: Number(row?.this_month ?? 0),
+        todayDigests: kind.error || perKind === null || perKind === undefined
+          ? undefined
+          : Number(perKind),
+      };
     },
 
     /*
@@ -190,11 +231,49 @@ Deno.serve(async (request: Request) => {
     },
 
     /* Resolved here and nowhere else. Never selected by the candidates query,
-       never logged, never stored. */
+       never logged, never stored.
+
+       ❗ `email_confirmed_at` comes back with it, and is carried rather than
+       dropped: `email` is populated the moment the auth row exists, which is
+       before anybody has proved they can receive mail there. The candidate
+       query already excludes an unconfirmed address in SQL; this is the second
+       of the two, and the redundancy is the point -- the SQL cannot be
+       forgotten by a caller and this cannot be lost by a query being
+       rewritten. */
     async address(profileId) {
       const { data, error } = await db.auth.admin.getUserById(profileId);
       if (error) return null;
-      return data?.user?.email ?? null;
+      const email = data?.user?.email ?? "";
+      if (!email) return null;
+      return { email, confirmed: Boolean(data?.user?.email_confirmed_at) };
+    },
+
+    async suppressed(email) {
+      const { data, error } = await db.rpc("notification_email_suppressed", {
+        p_email: email,
+      });
+      /*
+       * ❗ Unreadable means suppressed. If the question cannot be answered the
+       * worker must not send: the failure mode of the safe direction is a
+       * member who hears nothing today, and the failure mode of the other one
+       * is Eraya writing to an address that has already bounced -- which costs
+       * the sending domain that also carries every sign-in link.
+       */
+      if (error) {
+        log("digest_suppression_unreadable", { reason: error.message.slice(0, 120) });
+        return true;
+      }
+      return data === true;
+    },
+
+    async suppress({ email, reason, detail, profileId }) {
+      const { error } = await db.rpc("suppress_notification_email", {
+        p_email: email,
+        p_reason: reason,
+        p_detail: detail,
+        p_profile: profileId,
+      });
+      if (error) log("digest_suppress_failed", { reason: error.message.slice(0, 120) });
     },
 
     async send({ to, subject, text, html, oneClickUrl, idempotencyKey }) {
@@ -225,6 +304,11 @@ Deno.serve(async (request: Request) => {
           status: response.status,
           providerId: typeof payload?.id === "string" ? payload.id : null,
           reason: typeof payload?.message === "string" ? payload.message : null,
+          /* The machine-readable name, which is what decides whether a
+             permanent failure suppresses the ADDRESS or only abandons this
+             message. Classifying on the prose message alone would make a
+             suppression depend on wording the provider is free to change. */
+          name: typeof payload?.name === "string" ? payload.name : null,
         };
       } catch (error) {
         // Never reached the provider at all. Status 0 is not a 5xx, so the
@@ -266,6 +350,8 @@ Deno.serve(async (request: Request) => {
     },
     claim: (profileId, kind, cap) => claimSlot(profileId, kind, cap),
     address: ports.address,
+    suppressed: ports.suppressed,
+    suppress: ports.suppress,
     send: ({ to, subject, text, html, idempotencyKey }) =>
       ports.send({
         to,
