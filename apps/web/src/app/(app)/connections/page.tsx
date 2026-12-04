@@ -51,6 +51,7 @@ export default async function ConnectionsPage() {
                     href={`${appRoutes.connections}/${connection.id}`}
                     name={connection.member.firstName}
                     photoUrl={connection.member.photoUrl}
+                    photosRestricted={connection.member.photosRestricted}
                     unread={connection.unread}
                     unreadLabel={t("connections.unreadMark")}
                   >
@@ -77,6 +78,7 @@ export default async function ConnectionsPage() {
                       href={`${appRoutes.connections}/${connection.id}`}
                       name={connection.member.firstName}
                       photoUrl={connection.member.photoUrl}
+                      photosRestricted={connection.member.photosRestricted}
                       muted
                     >
                       <span className="mt-0.5 block text-[0.95rem] text-ink-subtle">

@@ -292,7 +292,16 @@ export default function ConversationScreen() {
             minHeight: hit.min,
           }}
         >
-          <Avatar name={name} photoUrl={photoUrl} size="sm" />
+          <Avatar
+            name={name}
+            photoUrl={photoUrl}
+            size="sm"
+            restrictedLabel={
+              conversation.member.photosRestricted
+                ? t("common.photosAfterConnecting")
+                : undefined
+            }
+          />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text variant="headline" numberOfLines={1}>
               {name}

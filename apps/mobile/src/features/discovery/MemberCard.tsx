@@ -61,7 +61,20 @@ export function MemberCard({
       padded={false}
     >
       <View style={{ width: "100%", aspectRatio: 4 / 5 }}>
-        <PhotoOrMonogram name={member.firstName} photoUrl={photoUrl} />
+        <PhotoOrMonogram
+          name={member.firstName}
+          photoUrl={photoUrl}
+          /*
+            A short label under the initial, so a card in a list says why there
+            is no face rather than looking like a member who never added one.
+            The full sentence is on the profile, which is where the decision is
+            made -- a 4:5 tile in a scrolling list has room for a line, not a
+            paragraph.
+          */
+          restrictedLabel={
+            member.photosRestricted ? t("common.photosAfterConnecting") : undefined
+          }
+        />
 
         {/*
           A scrim, not a slab. The name has to stay legible over whatever the
@@ -223,9 +236,16 @@ export function MemberCard({
 export function PhotoOrMonogram({
   name,
   photoUrl,
+  restrictedLabel,
 }: {
   name: string;
   photoUrl?: string | null;
+  /**
+   * Set when there IS a photograph and it is withheld until a mutual
+   * connection. A string rather than a boolean, so the copy stays on the screen
+   * that has `t` and this component keeps knowing nothing about languages.
+   */
+  restrictedLabel?: string;
 }) {
   /*
    * Absolutely filled, not `height: "100%"`.
@@ -257,8 +277,14 @@ export function PhotoOrMonogram({
           backgroundColor: colors.sandDeep,
           alignItems: "center",
           justifyContent: "center",
+          gap: space.sm,
+          paddingHorizontal: space.xl,
         },
       ]}
+      accessible
+      accessibilityLabel={
+        restrictedLabel ? `${name}. ${restrictedLabel}` : `${name} has no photo`
+      }
     >
       <Text
         variant="display"
@@ -266,6 +292,21 @@ export function PhotoOrMonogram({
       >
         {name.trim().charAt(0).toUpperCase() || "?"}
       </Text>
+
+      {/*
+        Below the initial, and only when something is genuinely being withheld.
+        A member who simply has not added a photograph gets the monogram alone,
+        exactly as before -- their profile is not incomplete and must not be
+        labelled as though it were.
+      */}
+      {restrictedLabel ? (
+        <Text
+          variant="caption"
+          style={{ color: colors.brandBrown, textAlign: "center" }}
+        >
+          {restrictedLabel}
+        </Text>
+      ) : null}
     </View>
   );
 }

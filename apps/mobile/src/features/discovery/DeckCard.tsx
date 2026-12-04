@@ -54,7 +54,13 @@ export function DeckCard({
         borderColor: colors.line,
       }}
     >
-      <PhotoOrMonogram name={member.firstName} photoUrl={photoUrl} />
+      <PhotoOrMonogram
+        name={member.firstName}
+        photoUrl={photoUrl}
+        restrictedLabel={
+          member.photosRestricted ? t("common.photosAfterConnecting") : undefined
+        }
+      />
 
       <LinearGradient
         colors={[

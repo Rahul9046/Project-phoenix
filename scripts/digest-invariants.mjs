@@ -814,10 +814,24 @@ const supp = sql.find((f) => f.file === SUPP);
 const suppText = supp ? strip(supp.text) : "";
 
 check("the suppression migration exists", !!supp, SUPP);
+/*
+ * ❗ This asserted `files[files.length - 1] === SUPP` -- "it is the newest
+ * migration" -- and that could not survive the next migration anybody wrote,
+ * whatever it was about. It failed on
+ * `20261204100100_photograph_visibility.sql`, which touches nothing in this
+ * file's subject.
+ *
+ * The real dependency is the one worth asserting: the suppression list extends
+ * the activity digest, so it has to sort AFTER it. That is a fact about these
+ * two files and stays true however many migrations land later.
+ *
+ * Nothing about the notification implementation is changed by this -- only what
+ * this checker claims.
+ */
 check(
-  "it is the newest migration",
-  files[files.length - 1] === SUPP,
-  `newest is ${files[files.length - 1]}`,
+  "it sorts after the activity digest it extends",
+  !!supp && files.indexOf(SUPP) > files.indexOf(DIGEST),
+  `${SUPP} must come after ${DIGEST}`,
 );
 check(
   "❗ the list stores a hash, never an address",

@@ -84,16 +84,86 @@ const flat = (s) => s.replace(/\s+/g, " ").trim();
 function policy(table, command) {
   let found = null;
   for (const { file, text } of sql) {
-    const re = /create policy[\s\S]{0,900}?;/g;
-    let m;
-    while ((m = re.exec(text)) !== null) {
-      const t = flat(m[0]);
+    for (const statement of statementsStartingWith(text, "create policy")) {
+      const t = flat(statement);
       if (!t.includes(`on ${table}`)) continue;
       if (!new RegExp(`for ${command}\\b`).test(t) && !/ for all\b/.test(t)) continue;
       found = { file, text: t };
     }
   }
   return found;
+}
+
+/**
+ * Whole SQL statements beginning with a keyword, however long they are.
+ *
+ * ❗ WHY THIS EXISTS, because it is a correction rather than a tidy-up.
+ *
+ * `policy()` used to match `/create policy[\s\S]{0,900}?;/`. A policy longer
+ * than 900 characters therefore matched NOTHING -- the lazy quantifier never
+ * reached the terminating semicolon -- and the loop silently kept the last
+ * SHORTER policy it had seen. Measured on this repository: asking for the
+ * `storage.objects` SELECT policy returned the one from
+ * `20261126120100_photograph_block_enforcement.sql`, which
+ * `20261127100100_content_moderation.sql` dropped and replaced a year's worth
+ * of commentary ago. Every assertion made against it was an assertion about a
+ * policy production has not run since.
+ *
+ * That is the exact failure mode this whole file warns about in its header --
+ * "a check passing here means the structure is right" -- except the structure
+ * being read was the wrong structure, and it passed. The policies that stayed
+ * correct (delete, update) did so only because they are short.
+ *
+ * So: scan forward from the keyword and stop at the first `;` that is outside
+ * every parenthesis and outside every quoted string. No length limit, and a
+ * dollar-quoted body is not a concern because policies cannot contain one.
+ */
+function statementsStartingWith(text, keyword) {
+  const out = [];
+  const lowered = text.toLowerCase();
+  let from = 0;
+
+  for (;;) {
+    const start = lowered.indexOf(keyword, from);
+    if (start === -1) break;
+    from = start + keyword.length;
+
+    let depth = 0;
+    let quote = null;
+    let lineComment = false;
+
+    for (let i = start; i < text.length; i += 1) {
+      const c = text[i];
+
+      if (lineComment) {
+        if (c === "\n") lineComment = false;
+        continue;
+      }
+      if (quote) {
+        // Two quotes in a row are an escaped quote, not the end of the string.
+        if (c === quote && text[i + 1] === quote) i += 1;
+        else if (c === quote) quote = null;
+        continue;
+      }
+      if (c === "-" && text[i + 1] === "-") {
+        lineComment = true;
+        continue;
+      }
+      if (c === "'" || c === '"') {
+        quote = c;
+        continue;
+      }
+      if (c === "(") depth += 1;
+      else if (c === ")") depth -= 1;
+      else if (c === ";" && depth === 0) {
+        out.push(text.slice(start, i + 1));
+        from = i + 1;
+        break;
+      }
+    }
+  }
+
+  return out;
 }
 
 /** The last definition of a function. */
@@ -110,20 +180,69 @@ function fn(name) {
   return found;
 }
 
-/** The column names of the last `create type ... as (...)` for a composite type. */
+/**
+ * The column names of a composite type, as production has it.
+ *
+ * ❗ This read `create type ... as (...)` ALONE, and that was a gap rather than
+ * a simplification. A composite type in this schema grows by
+ * `alter type ... add attribute` -- `religion` arrived that way in
+ * `20260922120100`, and `photos_restricted` in `20261204100100` -- so the
+ * columns in the `create` statement have not been the whole type since
+ * September.
+ *
+ * The consequence was specific and bad: every "member_card carries no X"
+ * invariant below could be defeated by adding X with `alter type`, and this
+ * file would have gone on reporting that the card carries no email while it
+ * carried one. The absence checks were the half that looked safest and was
+ * least true.
+ *
+ * So added attributes are folded in, and dropped ones removed, in filename
+ * order -- which is the order production applied them.
+ */
 function typeColumns(name) {
-  let body = null;
+  let columns = null;
+
+  const created = new RegExp(
+    `create type public\\.${name} as \\(([\\s\\S]*?)\\);`,
+    "g",
+  );
+  const added = new RegExp(
+    `alter type public\\.${name}\\s+add attribute\\s+(\\w+)`,
+    "g",
+  );
+  const dropped = new RegExp(
+    `alter type public\\.${name}\\s+drop attribute\\s+(?:if exists\\s+)?(\\w+)`,
+    "g",
+  );
+
   for (const { text } of sql) {
-    const re = new RegExp(`create type public\\.${name} as \\(([\\s\\S]*?)\\);`, "g");
-    let m;
-    while ((m = re.exec(text)) !== null) body = m[1];
+    /*
+     * Within one file, in the order the statements appear: a migration may
+     * create the type and then alter it, and this is the cheapest way to be
+     * right about that rather than assuming a convention.
+     */
+    const events = [];
+    for (const m of text.matchAll(created)) events.push({ at: m.index, create: m[1] });
+    for (const m of text.matchAll(added)) events.push({ at: m.index, add: m[1] });
+    for (const m of text.matchAll(dropped)) events.push({ at: m.index, drop: m[1] });
+    events.sort((a, b) => a.at - b.at);
+
+    for (const event of events) {
+      if (event.create !== undefined) {
+        columns = event.create
+          .split("\n")
+          .map((l) => l.trim())
+          .filter((l) => l && !l.startsWith("--"))
+          .map((l) => l.split(/\s+/)[0].replace(/,$/, ""));
+      } else if (event.add !== undefined) {
+        if (columns && !columns.includes(event.add)) columns.push(event.add);
+      } else if (event.drop !== undefined && columns) {
+        columns = columns.filter((c) => c !== event.drop);
+      }
+    }
   }
-  if (!body) return null;
-  return body
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("--"))
-    .map((l) => l.split(/\s+/)[0].replace(/,$/, ""));
+
+  return columns;
 }
 
 // ---------------------------------------------------------------------------
@@ -322,6 +441,163 @@ section("A photograph belongs to the folder it sits in");
       /\(storage\.foldername\(name\)\)\[1\] = \(select auth\.uid\(\)\)::text/.test(upd.text),
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+section("A photograph is withheld when its owner said to withhold it");
+// ---------------------------------------------------------------------------
+//
+// `20261204100100_photograph_visibility.sql`. Structure only, and the floor
+// beneath something much stronger: `npm run privacy:local` makes 113 live
+// requests through the real REST and Storage APIs, and
+// `npm run privacy:local:mutations` shows each of seven controls failing when
+// it is removed. Everything here would pass with the feature subtly broken --
+// that is what the probe is for.
+//
+// What this does catch is a control deleted, renamed or never written, and one
+// thing the probe cannot see: that the column's DEFAULT is the old behaviour.
+// A probe fixture is created after the migration, so it cannot distinguish "the
+// default preserves existing members" from "the default happens to suit a new
+// account". The migration text can.
+
+{
+  const unlocked = fn("photos_are_unlocked");
+  const forMe = fn("photos_unlocked_for_me");
+  const withheld = fn("photos_withheld");
+  const read = policy("storage.objects", "select");
+
+  check("photos_are_unlocked() is defined", unlocked !== null);
+  check("photos_unlocked_for_me() is defined", forMe !== null);
+  check("photos_withheld() is defined", withheld !== null);
+
+  /*
+   * ❗ Requirement 2, and the one assertion here the runtime probe cannot make.
+   * Every profile that existed when this migration ran was backfilled from this
+   * default, so if it ever says `connections_only` the migration silently hides
+   * the photographs of every member in the product.
+   */
+  check(
+    "❗ photo_visibility defaults to the behaviour the product already had",
+    sql.some(({ text }) =>
+      /add column photo_visibility public\.photo_visibility\s+not null default 'eligible_members'/.test(
+        flat(text).replace(/\s+/g, " "),
+      ) ||
+      /add column photo_visibility public\.photo_visibility not null default 'eligible_members'/.test(
+        flat(text),
+      ),
+    ),
+    "a different default would re-hide every existing member's photographs",
+  );
+
+  if (unlocked) {
+    const body = flat(unlocked.text);
+
+    check(
+      "the owner always sees their own",
+      /p_owner = p_viewer then true/.test(body),
+      "requirement 5: restricting a photograph does not hide it from yourself",
+    );
+
+    /*
+     * The coalesce is the fail-closed branch. Without it an unreadable profile
+     * answers null, `null = 'eligible_members'` is null, and the CASE falls
+     * through to the connection check -- which is accidentally right here, but
+     * only by luck, and luck is not a boundary.
+     */
+    check(
+      "an unreadable profile falls to the closed value, not the open one",
+      /coalesce\(/.test(body) && /'connections_only'/.test(body),
+    );
+
+    check(
+      "❗ only a mutual connection unlocks it -- never an interest",
+      /public\.connections/.test(body) && !/member_interests/.test(body),
+      "a one-sided interest unlocking a photograph would make interest a currency",
+    );
+
+    check(
+      "❗ and only a LIVE one",
+      /ended_at is null/.test(body),
+      "a member who ends a connection must stop showing their face to the other person",
+    );
+
+    check(
+      "it is security definer, because profiles' own RLS hides another member's row",
+      /security definer/.test(body),
+    );
+  }
+
+  if (forMe) {
+    /*
+     * The caller-relative wrapper takes the viewer from the session. An id
+     * parameter here would turn a policy helper into a way of surveying who has
+     * restricted their photographs.
+     */
+    check(
+      "the policy's helper takes the viewer from auth.uid(), never as an argument",
+      /auth\.uid\(\)/.test(flat(forMe.text)),
+    );
+    check(
+      "and it is the one that is security definer -- the policy enters it as the caller",
+      /security definer/.test(flat(forMe.text)),
+    );
+  }
+
+  if (withheld) {
+    check(
+      "❗ the placeholder's bit is false when there is no photograph to withhold",
+      /exists \(/.test(flat(withheld.text)) && /profile_photos/.test(flat(withheld.text)),
+      "otherwise the product promises a photograph that does not exist",
+    );
+  }
+
+  check("storage.objects still has exactly one select policy to reason about", read !== null);
+
+  if (read) {
+    // Order matters and is asserted: the visibility term is ANDed after the
+    // three boundaries, so it can only ever narrow what they allowed. That is
+    // requirement 6 expressed structurally.
+    for (const [what, pattern] of [
+      ["moderation state", /public\.photo_is_publishable\(name\)/],
+      ["account kind", /public\.may_meet\(/],
+      ["blocking, in both directions", /public\.not_blocked\(/],
+      ["the owner's visibility choice", /public\.photos_unlocked_for_me\(/],
+    ]) {
+      check(`the photograph policy still checks ${what}`, pattern.test(read.text));
+    }
+
+    check(
+      "the owner's own folder and a moderator are checked ABOVE the visibility term",
+      read.text.indexOf("auth.uid()) ::text") < read.text.indexOf("photos_unlocked_for_me") ||
+        read.text.indexOf("(select auth.uid())::text") <
+          read.text.indexOf("photos_unlocked_for_me"),
+      "requirement 5: a preference is not a veto over moderation or over seeing your own",
+    );
+  }
+
+  /*
+   * The card builders have to fill the new attribute, or `photos_restricted`
+   * arrives null and both clients read it as false -- which fails OPEN in the
+   * UI: the placeholder would go back to looking like a member who never added
+   * a photograph. The bytes stay closed either way, so no probe byte assertion
+   * notices.
+   */
+  for (const builder of ["member_profile", "discover_members", "member_photos"]) {
+    const def = fn(builder);
+    check(
+      `${builder}() honours the visibility setting`,
+      !!def && /photos_(are_unlocked|withheld)\(/.test(flat(def.text)),
+    );
+  }
+
+  /*
+   * And `my_photos` must NOT, because it is the owner's own list.
+   */
+  const mine = fn("my_photos");
+  check(
+    "my_photos() does NOT, because it is the owner's own",
+    !!mine && !/photos_are_unlocked|photos_withheld/.test(flat(mine.text)),
+  );
 }
 
 // ---------------------------------------------------------------------------

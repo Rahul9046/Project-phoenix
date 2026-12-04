@@ -26,15 +26,24 @@ import { Text } from "@/ui/Text";
 export function PhotoGallery({
   name,
   photos,
+  restrictedLabel,
 }: {
   name: string;
   /** Signed URLs, in the member's own order. Empty is a normal state. */
   photos: string[];
+  /**
+   * Set when the list is empty BECAUSE the member keeps their photographs for
+   * mutual connections, rather than because they have none.
+   *
+   * Passed as copy rather than as a boolean for the same reason the discovery
+   * card does it: this file holds no strings in any language.
+   */
+  restrictedLabel?: string;
 }) {
   const [index, setIndex] = useState(0);
 
   if (photos.length === 0) {
-    return <NoPhoto name={name} />;
+    return <NoPhoto name={name} restrictedLabel={restrictedLabel} />;
   }
 
   const current = photos[Math.min(index, photos.length - 1)]!;
@@ -114,12 +123,27 @@ export function PhotoGallery({
  *
  * Plenty of Eraya's members will not want a face on a screen for a long time,
  * and their profile has to look considered rather than unfinished.
+ *
+ * Two different absences, said differently. "No photo yet" is about the member;
+ * `restrictedLabel` is about the reader's relationship to them, and conflating
+ * the two would tell somebody a profile is empty when in fact there is a face
+ * waiting on the other side of a mutual connection.
  */
-function NoPhoto({ name }: { name: string }) {
+function NoPhoto({
+  name,
+  restrictedLabel,
+}: {
+  name: string;
+  restrictedLabel?: string;
+}) {
   return (
     <View
       accessible
-      accessibilityLabel={`${name} has not added a photo`}
+      accessibilityLabel={
+        restrictedLabel
+          ? `${name}. ${restrictedLabel}`
+          : `${name} has not added a photo`
+      }
       style={{
         width: "100%",
         aspectRatio: 4 / 5,
@@ -128,6 +152,7 @@ function NoPhoto({ name }: { name: string }) {
         alignItems: "center",
         justifyContent: "center",
         gap: space.md,
+        paddingHorizontal: space.xl,
       }}
     >
       <Text
@@ -136,9 +161,15 @@ function NoPhoto({ name }: { name: string }) {
       >
         {name.trim().charAt(0).toUpperCase() || "?"}
       </Text>
-      <Text variant="bodySm" tone="muted">
-        No photo yet
-      </Text>
+      {restrictedLabel ? (
+        <Text variant="bodySm" tone="muted" style={{ textAlign: "center" }}>
+          {restrictedLabel}
+        </Text>
+      ) : (
+        <Text variant="bodySm" tone="muted">
+          No photo yet
+        </Text>
+      )}
     </View>
   );
 }

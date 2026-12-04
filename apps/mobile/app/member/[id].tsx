@@ -169,8 +169,28 @@ export default function MemberProfile() {
         <BackRow />
 
         <View style={{ marginTop: space.lg }}>
-          <PhotoGallery name={member.firstName} photos={photos} />
+          <PhotoGallery
+            name={member.firstName}
+            photos={photos}
+            restrictedLabel={
+              member.photosRestricted
+                ? t("common.photosAfterConnecting")
+                : undefined
+            }
+          />
         </View>
+
+        {/*
+          The full sentence, on the one screen where somebody is deciding about
+          this person. The gallery's own label is a few words inside a 4:5 tile;
+          this says what will actually happen, and renders nothing at all when
+          no photograph is being withheld.
+        */}
+        {member.photosRestricted ? (
+          <Text variant="bodySm" tone="subtle" style={{ marginTop: space.md }}>
+            {t("common.photosAfterConnectingBody", { name: member.firstName })}
+          </Text>
+        ) : null}
 
         <Text variant="display" style={{ marginTop: space.xxl }}>
           {member.firstName}

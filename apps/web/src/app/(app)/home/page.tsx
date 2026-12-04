@@ -141,6 +141,7 @@ export default async function HomePage() {
                       href={`${appRoutes.discovery}/${member.id}`}
                       name={member.firstName}
                       photoUrl={member.photoUrl}
+                      photosRestricted={member.photosRestricted}
                     >
                       <MemberSummary member={member} />
                     </MemberRowLink>
@@ -179,6 +180,7 @@ export default async function HomePage() {
                     href={`${appRoutes.connections}/${connection.id}`}
                     name={connection.member.firstName}
                     photoUrl={connection.member.photoUrl}
+                    photosRestricted={connection.member.photosRestricted}
                   >
                     <span className="mt-0.5 block truncate text-[0.95rem] text-ink-muted">
                       {connection.lastMessage

@@ -48,6 +48,22 @@ export type MemberCard = {
    */
   photoUrl: string | null;
   photoCount: number;
+  /**
+   * This member keeps their photographs for mutual connections, and you are not
+   * one -- so there is a photograph here that you cannot see yet.
+   *
+   * Not the same thing as `photoUrl === null`, and the distinction is the whole
+   * point: null alone means "no picture", which renders as the monogram and
+   * reads as somebody who has not added one. This says "there is a picture, and
+   * it opens when you have both chosen each other", which is a different
+   * sentence and a true one.
+   *
+   * False when the member has no photograph at all, even if they have restricted
+   * them -- `photos_withheld()` checks that there is genuinely something behind
+   * the line, so the product never promises a photograph that does not exist.
+   * It is one bit: never how many, and never which.
+   */
+  photosRestricted: boolean;
 };
 
 type RawCard = {
@@ -64,6 +80,12 @@ type RawCard = {
   email_verified: boolean | null;
   photo_path: string | null;
   photo_count: number | null;
+  /**
+   * Absent, not false, for the window between this deploying and the migration
+   * being applied. `Boolean(undefined)` is false, which is the old behaviour --
+   * so the card renders exactly as it does today rather than breaking.
+   */
+  photos_restricted?: boolean | null;
 };
 
 function toCard(row: RawCard): MemberCard {
@@ -82,6 +104,7 @@ function toCard(row: RawCard): MemberCard {
     // Filled in by `toCards`, which is the only way a card is built.
     photoUrl: null,
     photoCount: row.photo_count ?? 0,
+    photosRestricted: Boolean(row.photos_restricted),
   };
 }
 

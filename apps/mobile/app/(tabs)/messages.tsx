@@ -169,6 +169,11 @@ function Row({ conversation }: { conversation: Loaded }) {
           name={conversation.member.firstName}
           photoUrl={conversation.photoUrl}
           size="md"
+          restrictedLabel={
+            conversation.member.photosRestricted
+              ? t("common.photosAfterConnecting")
+              : undefined
+          }
         />
 
         <View style={{ flex: 1, minWidth: 0 }}>
