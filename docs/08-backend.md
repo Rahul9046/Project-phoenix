@@ -359,9 +359,20 @@ Three policies do the work:
 - Reads are allowed to any signed-in member **except** where either party has
   blocked the other, so a blocked person loses access to the file itself — a URL
   signed before the block cannot be renewed, and a saved path stops resolving.
-- Reads are deliberately *not* restricted to existing connections. Discovery has
-  to show a face before anyone connects, and that rule would make every card
-  blank.
+- Reads are **not** restricted to existing connections *by default*. Discovery
+  has to show a face before anyone connects, and that rule applied to everybody
+  would make every card blank.
+
+  A member may now choose otherwise. `profiles.photo_visibility` is
+  `eligible_members` for every account that existed before the setting shipped,
+  and a member who switches it to `connections_only` has their photographs
+  withheld until the two of you are mutually connected — a one-sided interest
+  unlocks nothing, and an ended connection locks them again. Enforced in the
+  same storage policy, ANDed after the block and account-kind checks so it can
+  only ever narrow them, and in `visible_photo_path`, `visible_photo_count` and
+  `member_photos` so no card carries a path. See
+  [22-photograph-visibility.md](22-photograph-visibility.md), which also
+  documents the one hour an already-issued signed URL cannot be taken back.
 
 Uploads are resized to 1400px and re-encoded as JPEG before leaving the phone.
 Partly size; mostly EXIF. A photo from a camera roll usually carries the GPS

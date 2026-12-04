@@ -27,6 +27,8 @@ Three things, none of which any other check can do.
 | `npm run containment:local` | What suspension, a stage demotion, a block and rotated photo paths each actually close — the fallback if isolation itself fails |
 | `npm run blocks:local` | That blocking somebody withholds your photographs **from them**, through the real Storage API — the direction an inline policy subquery could not see |
 | `npm run blocks:local:mutations` | That each part of that enforcement **fails when its rule is removed** |
+| `npm run privacy:local` | That a member who keeps their photographs for mutual connections actually withholds them — the bytes, a new signature, a remembered path, and the one hour an already-issued signed URL cannot be taken back |
+| `npm run privacy:local:mutations` | That each of the seven controls behind that **fails when its rule is removed**, and which `security definer` marker is the load-bearing one |
 | `npm run security:invariants` | Structure only — reads the migrations, executes nothing |
 
 The last one needs nothing at all and is the weakest. A policy that reads

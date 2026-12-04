@@ -44,6 +44,12 @@ function toMember(row: RawCard): Member {
     lookingFor: row.looking_for,
     photoPath: row.photo_path,
     photoCount: row.photo_count ?? 0,
+    /*
+     * `Boolean(undefined)` is false, which is exactly right for the window
+     * between a build shipping and the migration being applied: the field is
+     * simply absent from the composite, and the card renders as it does today.
+     */
+    photosRestricted: Boolean(row.photos_restricted),
     phoneVerified: Boolean(row.phone_verified),
     emailVerified: Boolean(row.email_verified),
   };

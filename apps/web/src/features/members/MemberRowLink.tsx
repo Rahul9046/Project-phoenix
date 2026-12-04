@@ -23,6 +23,7 @@ export function MemberRowLink({
   href,
   name,
   photoUrl,
+  photosRestricted = false,
   children,
   muted = false,
   unread = false,
@@ -32,6 +33,15 @@ export function MemberRowLink({
   name: string;
   /** A short-lived signed URL, or null when they have no photo. */
   photoUrl: string | null;
+  /**
+   * There is a photograph, withheld until a mutual connection.
+   *
+   * On a row this only changes the tile's accessible name -- the second line
+   * belongs to the last message, and displacing that to explain a photograph
+   * would cost a reader more than it tells them. The sentence lives on the
+   * introduction card, which is where somebody is deciding.
+   */
+  photosRestricted?: boolean;
   /** The line beneath the name. */
   children: ReactNode;
   /** For ended connections, which stay reachable but are not current. */
@@ -57,7 +67,11 @@ export function MemberRowLink({
       }`}
     >
       <RowPending>
-        <MemberAvatar name={name} photoUrl={photoUrl} />
+        <MemberAvatar
+          name={name}
+          photoUrl={photoUrl}
+          photosRestricted={photosRestricted}
+        />
         <span className="min-w-0 flex-1">
           <span
             className={`flex items-center gap-2 text-name ${

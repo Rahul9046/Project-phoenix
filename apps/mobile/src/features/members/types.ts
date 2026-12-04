@@ -34,6 +34,21 @@ export type Member = {
   photoPath: string | null;
   photoCount: number;
   /**
+   * This member keeps their photographs for mutual connections, and you are not
+   * one -- so there is a photograph here you cannot see yet.
+   *
+   * Deliberately not the same as `photoPath === null`. Null alone means "no
+   * picture", which draws the monogram and reads as somebody who has not added
+   * one; this says "there is a picture, and it opens when you have both chosen
+   * each other", which is a different sentence and a true one.
+   *
+   * False when the member owns no photograph at all, even if they have
+   * restricted them -- `photos_withheld()` checks there is genuinely something
+   * behind the line -- so the app never promises a photograph that does not
+   * exist. One bit: never how many, never which.
+   */
+  photosRestricted: boolean;
+  /**
    * True when the person completed the phone step. Deliberately not surfaced as
    * a trust mark anywhere: verification is mocked. Kept on the type so that when
    * SMS is connected, the badge is one line in `TrustMarks` and nothing else.

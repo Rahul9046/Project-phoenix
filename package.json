@@ -53,6 +53,8 @@
     "moderation:local:mutations": "node --no-warnings scripts/moderation-mutation-check.mjs",
     "blocks:local": "node scripts/local-blocks.mjs",
     "blocks:local:mutations": "node --no-warnings scripts/block-privacy-mutation-check.mjs",
+    "privacy:local": "node scripts/local-photo-privacy.mjs",
+    "privacy:local:mutations": "node --no-warnings scripts/photo-privacy-mutation-check.mjs",
     "containment:local": "node scripts/local-containment.mjs",
     "demonstration:local": "node scripts/local-demonstration.mjs",
     "demonstration:local:concurrency": "node --no-warnings scripts/demonstration-concurrency-check.mjs",

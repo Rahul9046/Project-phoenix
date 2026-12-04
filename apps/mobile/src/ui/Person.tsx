@@ -56,12 +56,28 @@ export function Avatar({
   photoUrl,
   size = "md",
   style,
+  restrictedLabel,
 }: {
   name: string;
   /** Absent for most members, which is expected rather than exceptional. */
   photoUrl?: string | null;
   size?: AvatarSize;
   style?: ViewStyle & ImageStyle;
+  /**
+   * What to announce when there IS a photograph but it is withheld until a
+   * mutual connection.
+   *
+   * A string rather than a boolean, because this file does not have `t` and
+   * should not: `ui/` holds no copy, and every other label here arrives from
+   * the screen. Undefined is the ordinary case and announces the name alone,
+   * exactly as before.
+   *
+   * Nothing visual changes. The monogram is already a considered stand-in
+   * rather than a gap, so it does not need a padlock drawn on it to stop
+   * looking broken -- and a padlock over a stranger's face would read as a
+   * tease, which is the opposite of what the member chose it for.
+   */
+  restrictedLabel?: string;
 }) {
   const [failed, setFailed] = useState(false);
   const px = avatarPx[size];
@@ -99,7 +115,7 @@ export function Avatar({
     <View
       style={[shape, { backgroundColor: tone.bg }, style]}
       accessible
-      accessibilityLabel={name}
+      accessibilityLabel={restrictedLabel ? `${name}. ${restrictedLabel}` : name}
     >
       <Text
         style={{

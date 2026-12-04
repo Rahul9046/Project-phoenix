@@ -62,6 +62,24 @@ export const en = {
      */
     emailVerified: "Email verified",
     phoneVerified: "Phone verified",
+
+    /*
+     * The placeholder's words, where somebody's photographs are withheld until
+     * they and the reader have both chosen each other.
+     *
+     * In `common` for the same reason the trust marks are: four surfaces render
+     * it -- a discovery card, a profile, a connection header and a conversation
+     * -- across two clients, and a privacy boundary explained in slightly
+     * different words in two places is a boundary members do not trust.
+     *
+     * It is only ever shown when there is genuinely a photograph on the other
+     * side of the line. `member_card.photos_restricted` is false for a member
+     * who has no photograph at all, so this never promises one that does not
+     * exist. It never says how many there are either.
+     */
+    photosAfterConnecting: "Photographs after connecting",
+    photosAfterConnectingBody:
+      "{name} shares photographs once you have both chosen each other.",
   },
 
   shell: {
@@ -1274,6 +1292,39 @@ export const en = {
   },
 
   photos: {
+
+    /*
+     * Who may see a member's photographs -- the one setting in this product
+     * that changes what a stranger can learn about somebody.
+     *
+     * Beta testers asked for it, and the ask was specific: willing to be here
+     * with a face, not willing to be here with a face that every eligible
+     * stranger could open.
+     *
+     * Both options are stated as what they DO rather than as on and off, and
+     * neither is framed as the safe choice. `connectionsOnlyHint` has to say
+     * that interest alone unlocks nothing, because that is the question
+     * somebody weighing this will actually have -- and `delay` has to say the
+     * quiet part, which is that a picture already on somebody's screen does not
+     * come back. Promising more than the system delivers would be the one
+     * unforgivable error on a privacy screen.
+     */
+    visibility: {
+      title: "Who can see your photographs",
+      lede:
+        "This is only about your pictures. Your name, age, city and your own words stay visible either way.",
+      groupLabel: "Who can see your photographs",
+      eligibleMembers: "Anyone Eraya can introduce you to",
+      eligibleMembersHint:
+        "Your photographs appear on your profile, as they do now.",
+      connectionsOnly: "Only people you have connected with",
+      connectionsOnlyHint:
+        "Your photographs stay private until you and somebody else have both chosen each other. Interest on its own is not enough, from either side.",
+      delay:
+        "If you change this, a photograph somebody has already opened can stay on their screen for up to an hour. Nothing new can be loaded after that.",
+      saved: "Saved.",
+      failed: "That did not save. Your photographs have not changed.",
+    },
     /*
      * What the owner of a photograph is told while it waits, and if it is
      * refused. Nobody else sees any of this -- another member simply sees the

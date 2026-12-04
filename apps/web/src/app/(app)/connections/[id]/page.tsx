@@ -42,6 +42,7 @@ export default async function ConversationPage({
         <MemberAvatar
           name={connection.member.firstName}
           photoUrl={connection.member.photoUrl}
+          photosRestricted={connection.member.photosRestricted}
         />
         <div className="min-w-0 pt-0.5">
           <h1 className="text-subhead text-ink">

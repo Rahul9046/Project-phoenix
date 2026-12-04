@@ -9,6 +9,7 @@ import { MemberAvatar } from "@/features/members/MemberAvatar";
 import {
   MemberLanguages,
   MemberSummary,
+  PhotosRestrictedNote,
   TrustMarks,
 } from "@/features/members/MemberPresentation";
 import type { MemberCard } from "@/features/members/data";
@@ -95,6 +96,7 @@ export function IntroductionCard({ member }: { member: MemberCard }) {
           name={member.firstName}
           photoUrl={member.photoUrl}
           size="lg"
+          photosRestricted={member.photosRestricted}
         />
         <div className="min-w-0 pt-1">
           <h3 className="text-subhead text-ink">
@@ -102,6 +104,14 @@ export function IntroductionCard({ member }: { member: MemberCard }) {
           </h3>
           <div className="mt-1.5">
             <MemberSummary member={member} />
+          </div>
+          {/*
+            Beneath the summary rather than over the tile. It belongs with the
+            other facts about this person, and it renders nothing at all when
+            there is no photograph being withheld.
+          */}
+          <div className="mt-2 empty:mt-0">
+            <PhotosRestrictedNote member={member} />
           </div>
         </div>
       </div>

@@ -41,9 +41,21 @@ import type { MemberCard } from "@/features/members/data";
 export function MemberMonogram({
   name,
   size = "md",
+  label,
 }: {
   name: string;
   size?: "md" | "lg";
+  /**
+   * An accessible name for the tile, when there is something to say about why
+   * there is no picture in it.
+   *
+   * Omitted in the ordinary case, which keeps the tile `aria-hidden` — the
+   * member's name is always rendered beside it, and announcing their initial
+   * first is repetition. Supplied when a photograph is being withheld until a
+   * mutual connection, because then the absence carries information a
+   * screen-reader user would otherwise never receive.
+   */
+  label?: string;
 }) {
   const initial = (name.trim()[0] ?? "E").toUpperCase();
 
@@ -54,11 +66,42 @@ export function MemberMonogram({
 
   return (
     <span
-      aria-hidden="true"
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
       className={`inline-flex ${dimensions} shrink-0 items-center justify-center rounded-2xl bg-ember-tint font-semibold text-ember-text`}
     >
       {initial}
     </span>
+  );
+}
+
+/**
+ * Why there is no photograph here, when the reason is a choice rather than an
+ * absence.
+ *
+ * Rendered only where somebody is deciding about a person — the introduction
+ * card, which is both the discovery card and the profile. A dense row does not
+ * get this: there the second line is the last message, and displacing it to
+ * explain a photograph would cost more than it tells.
+ *
+ * Worded as a fact about the other member rather than as a restriction on the
+ * reader. "{name} shares photographs once you have both chosen each other" says
+ * what will happen; "you cannot see this" would make a boundary somebody else
+ * set feel like a door shut in this reader's face, and the reader has done
+ * nothing.
+ *
+ * No padlock, no blur, no "unlock" verb. There is nothing to buy here and
+ * nothing to spend — the only thing that opens it is the other person choosing
+ * back, and the sentence has to leave that where it belongs.
+ */
+export function PhotosRestrictedNote({ member }: { member: MemberCard }) {
+  const t = useT();
+
+  if (!member.photosRestricted) return null;
+
+  return (
+    <p className="text-[0.9rem] leading-relaxed text-ink-subtle">
+      {t("common.photosAfterConnectingBody", { name: member.firstName })}
+    </p>
   );
 }
 

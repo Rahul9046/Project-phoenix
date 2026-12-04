@@ -930,6 +930,7 @@ export type Database = {
           looking_for: string | null
           onboarding_stage: Database["public"]["Enums"]["onboarding_stage"]
           other_city: string | null
+          photo_visibility: Database["public"]["Enums"]["photo_visibility"]
           phone_number: string | null
           phone_verified_at: string | null
           phone_verified_via: string | null
@@ -960,6 +961,7 @@ export type Database = {
           looking_for?: string | null
           onboarding_stage?: Database["public"]["Enums"]["onboarding_stage"]
           other_city?: string | null
+          photo_visibility?: Database["public"]["Enums"]["photo_visibility"]
           phone_number?: string | null
           phone_verified_at?: string | null
           phone_verified_via?: string | null
@@ -990,6 +992,7 @@ export type Database = {
           looking_for?: string | null
           onboarding_stage?: Database["public"]["Enums"]["onboarding_stage"]
           other_city?: string | null
+          photo_visibility?: Database["public"]["Enums"]["photo_visibility"]
           phone_number?: string | null
           phone_verified_at?: string | null
           phone_verified_via?: string | null
@@ -1534,6 +1537,7 @@ export type Database = {
         | "contact_details"
         | "unclear"
         | "other"
+      photo_visibility: "eligible_members" | "connections_only"
       relationship_status: "divorced" | "separated" | "widowed"
       religion:
         | "hindu"
@@ -1593,6 +1597,7 @@ export type Database = {
         phone_verified: boolean | null
         email_verified: boolean | null
         religion: Database["public"]["Enums"]["religion"] | null
+        photos_restricted: boolean | null
       }
     }
   }

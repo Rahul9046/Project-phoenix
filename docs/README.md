@@ -24,6 +24,7 @@ aspirations — where something is undecided it is listed in
 | [12-email-delivery.md](12-email-delivery.md) | The sign-in email, its rate limit, and what raising it costs |
 | [13-seo.md](13-seo.md) | Indexing, the SEO probe, and how a guide is written and published |
 | [16-ios.md](16-ios.md) | The iOS build: identity, permissions, why Premium is unbuyable there, and what TestFlight still needs |
+| [22-photograph-visibility.md](22-photograph-visibility.md) | Letting a member keep their photographs for mutual connections, where it is enforced, and the one hour it cannot close |
 | [BUILD_REVIEW_WORKFLOW.md](BUILD_REVIEW_WORKFLOW.md) | Generating the review package for an outside reviewer |
 
 ## Status
