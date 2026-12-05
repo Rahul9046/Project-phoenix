@@ -535,6 +535,42 @@ export const en = {
     readMore: "Read more",
     filters: "Filters",
     filterReligion: "Religion",
+
+    /*
+     * How far to look, and saying where somebody is.
+     *
+     * Measured against production on 2026-12-05: 77% of members have nobody
+     * eligible in their own city and 59% have nobody in their own state, so
+     * nationwide is the only honest default and the work of this copy is to say
+     * WHERE a person is rather than to hide it. Nothing here ever announces a
+     * widening Eraya performed on its own, because it never performs one.
+     *
+     * `{place}` is a city or a state name, already localised by the city
+     * dataset; `{count}` is a number of people, never a distance.
+     */
+    reachLabel: "Where to look",
+    reachCity: "My city",
+    reachState: "My state",
+    reachCountry: "All India",
+    reachHelp: "Whatever you choose, Eraya introduces the people nearest you first.",
+    reachPinnedByFilter: "You have picked cities yourself, so that is what is being used.",
+    groupInCity: "In {city}",
+    groupInState: "Elsewhere in {state}",
+    groupElsewhere: "Elsewhere in India",
+    widerThanCityNotice:
+      "Nobody new in {city} today, so these introductions are from further away.",
+    beyondOne: "1 more person beyond this",
+    beyondMany: "{count} more people beyond this",
+    widenToState: "Also look across {state}",
+    widenToCountry: "Also look across India",
+    emptyNarrowTitle: "Nobody new in {place}.",
+    emptyNarrowBodyOne:
+      "There is 1 more person further away. Looking wider is free, and you can set it back whenever you like.",
+    emptyNarrowBodyMany:
+      "There are {count} more people further away. Looking wider is free, and you can set it back whenever you like.",
+    emptyNarrowBodyNone:
+      "Nobody further away either, for now. New members arrive steadily — there is nothing you need to do.",
+    reachSaved: "Saved",
   },
 
   connections: {

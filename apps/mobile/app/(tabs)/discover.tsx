@@ -5,18 +5,32 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 
+import {
+  DEFAULT_DISCOVERY_REACH,
+  beyondReach,
+  localityTier,
+  widerReach,
+  type DiscoveryReach,
+} from "@eraya/discovery";
+
 import { ConnectionMoment } from "@/features/connections/ConnectionMoment";
 import { DeckCard } from "@/features/discovery/DeckCard";
 import { contextFor } from "@/features/discovery/MemberCard";
 import { useMyDetails } from "@/features/members/me";
 import { FilterSheet } from "@/features/discovery/FilterSheet";
+import { ReachRow } from "@/features/discovery/ReachRow";
 import {
   DISCOVERY_PAGE_SIZE,
   expressInterest,
+  getDiscoveryAvailability,
+  getDiscoveryReach,
   getIntroductions,
   revertLastPass,
   revertsRemaining,
+  setDiscoveryReach,
   withPhotoUrls,
+  type AvailabilityResult,
+  type ReachSettings,
 } from "@/features/members/data";
 import {
   countActiveFilters,
@@ -77,6 +91,20 @@ export default function Discover() {
   const [deciding, setDeciding] = useState<"interested" | "passed" | null>(null);
   const [reverts, setReverts] = useState(0);
   const [connectedWith, setConnectedWith] = useState<Member | null>(null);
+  /*
+   * The stored reach, and how many people lie beyond it.
+   *
+   * `{ available: false }` until the migration is applied, which is the state
+   * every installed build is in on the day it ships. The control is simply not
+   * drawn then, and the deck behaves exactly as it always has.
+   */
+  const [reachSettings, setReachSettings] = useState<ReachSettings>({
+    available: false,
+  });
+  const [reachPending, setReachPending] = useState(false);
+  const [availability, setAvailability] = useState<AvailabilityResult>({
+    available: false,
+  });
   const fetchingMore = useRef(false);
 
   const load = useCallback(
@@ -109,10 +137,25 @@ export default function Discover() {
     [],
   );
 
+  /*
+   * Read, never written. This is the only place the reach is fetched on mount,
+   * and it stores what the database says rather than deciding anything -- the
+   * requirement is that nothing widens a member's reach without them pressing
+   * for it, and an effect that wrote here would be exactly that.
+   */
+  const loadReachContext = useCallback(async (nextFilters: DiscoveryFilters) => {
+    const [reach, counts] = await Promise.all([
+      getDiscoveryReach(),
+      getDiscoveryAvailability(nextFilters),
+    ]);
+    setReachSettings(reach);
+    setAvailability(counts);
+  }, []);
+
   useEffect(() => {
     let active = true;
     void (async () => {
-      await load(filters, 0);
+      await Promise.all([load(filters, 0), loadReachContext(filters)]);
       if (active) setLoading(false);
     })();
     return () => {
@@ -162,7 +205,36 @@ export default function Discover() {
     setLoading(true);
     setMembers([]);
     setCursor(0);
-    await load(next, 0);
+    await Promise.all([load(next, 0), loadReachContext(next)]);
+    setLoading(false);
+  }
+
+  /**
+   * Save a reach the member pressed for, then deal a fresh deck.
+   *
+   * The reload is not optional: the deck in hand was selected under the old
+   * reach, so leaving it would show cards the member has just asked not to see
+   * -- or, widening, withhold the ones they asked for.
+   */
+  async function chooseReach(next: DiscoveryReach) {
+    if (!reachSettings.available || next === reachSettings.reach) return;
+
+    setReachPending(true);
+    const saved = await setDiscoveryReach(next);
+    setReachPending(false);
+
+    if (!saved) {
+      toast.show(t("failures.saveFailed"), "danger");
+      return;
+    }
+
+    setReachSettings({ available: true, reach: next });
+    setLoading(true);
+    setMembers([]);
+    setCursor(0);
+    setExhausted(false);
+    setPage(0);
+    await Promise.all([load(filters, 0), loadReachContext(filters)]);
     setLoading(false);
   }
 
@@ -240,6 +312,46 @@ export default function Discover() {
     languages: details.languageNames,
   };
 
+  /*
+   * Where the card in hand is, relative to the reader.
+   *
+   * Computed from the city and state the card already carries, so this half of
+   * the feature works whether or not the migration has been applied. The rule
+   * lives in `@eraya/discovery` because the website answers the same question
+   * and the two must not disagree about where somebody lives.
+   */
+  const whereIsCurrent = current
+    ? localityTier(
+        { city: details.cityName, state: details.stateName },
+        { city: current.city, state: current.state },
+      )
+    : null;
+
+  const localityLabel =
+    whereIsCurrent === "city"
+      ? t("discovery.groupInCity", { city: details.cityName ?? "" })
+      : whereIsCurrent === "state"
+        ? t("discovery.groupInState", { state: details.stateName ?? "" })
+        : whereIsCurrent === "elsewhere"
+          ? t("discovery.groupElsewhere")
+          : null;
+
+  const reach = reachSettings.available
+    ? reachSettings.reach
+    : DEFAULT_DISCOVERY_REACH;
+  const wider = widerReach(reach);
+  const beyond =
+    availability.available && reachSettings.available
+      ? beyondReach(reach, availability.counts)
+      : 0;
+  /** The place they narrowed to, named in the empty state. */
+  const narrowedTo =
+    reach === "city"
+      ? details.cityName
+      : reach === "state"
+        ? details.stateName
+        : null;
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View
@@ -274,6 +386,31 @@ export default function Discover() {
         />
       </View>
 
+      {/*
+        Drawn only when the column exists. A control that cannot save would have
+        the member press it, see nothing change, and conclude the app is broken
+        -- the lesson `photo-privacy.ts` wrote down, and the reason the deck is
+        left alone in that window rather than half-wired.
+      */}
+      {reachSettings.available ? (
+        <View
+          style={{
+            width: "100%",
+            maxWidth: layout.maxContentWidth,
+            alignSelf: "center",
+            paddingHorizontal: space.gutter,
+            paddingBottom: space.md,
+          }}
+        >
+          <ReachRow
+            reach={reach}
+            pending={reachPending}
+            overriddenByCityFilter={filters.cityIds.length > 0}
+            onChoose={(next) => void chooseReach(next)}
+          />
+        </View>
+      ) : null}
+
       <View
         style={{
           flex: 1,
@@ -301,6 +438,21 @@ export default function Discover() {
           <ErrorState onRetry={() => void retry()} />
         ) : current ? (
           <>
+            {/*
+              Said above the card rather than inside it. A card is a person, and
+              the heading is about the set this person came from -- the same
+              arrangement the website uses, where it is a section heading over a
+              group.
+            */}
+            {localityLabel ? (
+              <Text
+                variant="eyebrow"
+                style={{ color: colors.inkSubtle, paddingBottom: space.sm }}
+              >
+                {localityLabel}
+              </Text>
+            ) : null}
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${current.firstName}, ${
@@ -364,6 +516,42 @@ export default function Discover() {
             body={t("mobileDiscovery.noMatchesBody")}
             actionLabel={t("mobileDiscovery.clearFilters")}
             onAction={() => void apply(emptyFilters)}
+          />
+        ) : narrowedTo && wider && beyond > 0 ? (
+          /*
+           * Narrowed, empty, and there really are people further away.
+           *
+           * The count comes from `discovery_availability`, which shares its
+           * eligibility clause with the deck -- one SQL function, two callers --
+           * so this number cannot turn out to be nobody once the button is
+           * pressed. The button is the only thing that widens: arriving here
+           * changes nothing.
+           */
+          <EmptyState
+            icon="compass-outline"
+            title={t("discovery.emptyNarrowTitle", { place: narrowedTo })}
+            body={
+              beyond === 1
+                ? t("discovery.emptyNarrowBodyOne")
+                : t("discovery.emptyNarrowBodyMany", { count: beyond })
+            }
+            actionLabel={
+              wider === "state"
+                ? t("discovery.widenToState", { state: details.stateName ?? "" })
+                : t("discovery.widenToCountry")
+            }
+            onAction={() => void chooseReach(wider)}
+          />
+        ) : narrowedTo ? (
+          /*
+           * Narrowed and empty, with nothing beyond either. No offer, because
+           * widening would produce the same empty screen and an invitation that
+           * leads nowhere is worse than a full stop.
+           */
+          <EmptyState
+            icon="leaf-outline"
+            title={t("discovery.emptyNarrowTitle", { place: narrowedTo })}
+            body={t("discovery.emptyNarrowBodyNone")}
           />
         ) : (
           <EmptyState

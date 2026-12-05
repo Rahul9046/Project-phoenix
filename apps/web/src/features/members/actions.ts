@@ -2,7 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 
+import type { DiscoveryReach } from "@eraya/discovery";
+
 import { createClient } from "@/lib/supabase/server";
+
+import { setDiscoveryReach } from "./reach";
 
 /**
  * The things one member can do about another.
@@ -178,4 +182,22 @@ export async function markConversationRead(connectionId: string): Promise<void> 
   await supabase.rpc("mark_conversation_read", { connection_id: connectionId });
 
   revalidatePath("/", "layout");
+}
+
+/**
+ * Save how far this member wants Eraya to look.
+ *
+ * A thin wrapper over `setDiscoveryReach` so the client component has a server
+ * action to call. It exists for that reason alone: `reach.ts` is already
+ * `"use server"`, but keeping the discovery mutations in the file every other
+ * discovery mutation lives in is how the next person finds them.
+ *
+ * ❗ Only ever reached from a press. Nothing calls this on render, from an
+ * effect, or in an empty-deck branch -- see `ReachFilter`. A preference that
+ * could be changed by arriving at a page is not a preference.
+ */
+export async function applyDiscoveryReach(
+  reach: DiscoveryReach,
+): Promise<boolean> {
+  return setDiscoveryReach(reach);
 }

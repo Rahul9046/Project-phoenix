@@ -360,6 +360,44 @@ export const ta: Translations = {
     readMore: "மேலும் படிக்க",
     filters: "வடிகட்டி",
     filterReligion: "மதம்",
+
+    /*
+     * How far to look, and saying where somebody is.
+     *
+     * Measured against production on 2026-12-05: 77% of members have nobody
+     * eligible in their own city and 59% have nobody in their own state, so
+     * nationwide is the only honest default and the work of this copy is to say
+     * WHERE a person is rather than to hide it. Nothing here ever announces a
+     * widening Eraya performed on its own, because it never performs one.
+     *
+     * `{place}` is a city or a state name, already localised by the city
+     * dataset; `{count}` is a number of people, never a distance.
+     */
+    reachLabel: "எவ்வளவு தூரம் பார்க்க",
+    reachCity: "என் நகரம்",
+    reachState: "என் மாநிலம்",
+    reachCountry: "இந்தியா முழுவதும்",
+    reachHelp:
+      "நீங்கள் எதைத் தேர்ந்தெடுத்தாலும், Eraya முதலில் உங்களுக்கு மிக அருகில் உள்ளவர்களை அறிமுகம் செய்கிறது.",
+    reachPinnedByFilter:
+      "நீங்களே நகரங்களைத் தேர்ந்தெடுத்துள்ளீர்கள், எனவே அதுவே பயன்படுத்தப்படுகிறது.",
+    groupInCity: "{city}-ல்",
+    groupInState: "{state}-ன் பிற இடங்களில்",
+    groupElsewhere: "இந்தியாவின் பிற இடங்களில்",
+    widerThanCityNotice:
+      "இன்று {city}-ல் புதியவர் யாரும் இல்லை, எனவே இந்த அறிமுகங்கள் சற்று தூரத்திலிருந்து.",
+    beyondOne: "இதற்கு அப்பால் மேலும் 1 நபர்",
+    beyondMany: "இதற்கு அப்பால் மேலும் {count} நபர்கள்",
+    widenToState: "{state} முழுவதும் பாருங்கள்",
+    widenToCountry: "இந்தியா முழுவதும் பாருங்கள்",
+    emptyNarrowTitle: "{place}-ல் புதியவர் யாரும் இல்லை.",
+    emptyNarrowBodyOne:
+      "சற்று தூரத்தில் மேலும் 1 நபர் உள்ளார். தூரம் அதிகரிப்பது இலவசம், எப்போது வேண்டுமானாலும் மாற்றிக்கொள்ளலாம்.",
+    emptyNarrowBodyMany:
+      "சற்று தூரத்தில் மேலும் {count} நபர்கள் உள்ளனர். தூரம் அதிகரிப்பது இலவசம், எப்போது வேண்டுமானாலும் மாற்றிக்கொள்ளலாம்.",
+    emptyNarrowBodyNone:
+      "இப்போது தூரத்திலும் யாரும் இல்லை. புதிய உறுப்பினர்கள் தொடர்ந்து வருகிறார்கள் — நீங்கள் ஒன்றும் செய்ய வேண்டியதில்லை.",
+    reachSaved: "சேமிக்கப்பட்டது",
   },
 
   connections: {
