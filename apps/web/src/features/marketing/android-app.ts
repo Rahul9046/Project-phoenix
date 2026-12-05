@@ -27,7 +27,7 @@
  *
  * It cannot be. The site is a Cloudflare Worker and its static output is
  * uploaded as Workers Assets, which refuses any single file over 25 MiB --
- * `MAX_ASSET_SIZE` in wrangler, enforced at upload. The APK is 62.6 MiB, so
+ * `MAX_ASSET_SIZE` in wrangler, enforced at upload. The APK is 62.8 MiB, so
  * dropping it into `apps/web/public/` would not make a slow download: it would
  * make `npm run cf:deploy` throw `Asset too large` and stop the whole site
  * shipping. The repository agrees separately -- `.gitignore` has excluded
@@ -64,7 +64,7 @@ const REPOSITORY = "Rahul9046/Project-phoenix";
  * `apps/mobile/app.json` may legitimately run ahead of it -- its `versionCode`
  * is then the build after this one -- and a visitor is downloading what is on
  * the release, so that is what is recorded and shown here. They agree as of
- * 0.1.6, which is the normal resting state between releases rather than a thing
+ * 0.1.7, which is the normal resting state between releases rather than a thing
  * to preserve.
  *
  * Shipping a new build is three edits here and a release with the matching tag,
@@ -73,7 +73,7 @@ const REPOSITORY = "Rahul9046/Project-phoenix";
  */
 const release = {
   /** The build a visitor downloads. Shown to them. */
-  version: "0.1.6",
+  version: "0.1.7",
   /**
    * The git tag of the GitHub release the APK is attached to.
    *
@@ -84,7 +84,7 @@ const release = {
    * older tags keep their names: a published tag is an address too, and the
    * 0.1.4 release goes on answering at the one it was published under.
    */
-  tag: "android-v0.1.6",
+  tag: "android-v0.1.7",
   /**
    * The asset's name on that release, and so the name it is saved under.
    *
@@ -93,7 +93,7 @@ const release = {
    * key. The two `/downloads` addresses below are unchanged and always will be,
    * so no link in circulation cares what the asset is called.
    */
-  asset: "eraya-v0.1.6-production-signed.apk",
+  asset: "eraya-v0.1.7-production-signed.apk",
 } as const;
 
 const assetUrl = `https://github.com/${REPOSITORY}/releases/download/${release.tag}/${release.asset}`;

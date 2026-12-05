@@ -227,8 +227,15 @@ project a finding in a launch report.
 problem the moment the repository holds a migration you have chosen not to
 apply. Today that is
 `20261125110100_payment_mode_and_commercial_gate.sql` — withheld because
-Cashfree and Razorpay have both refused Eraya as a merchant, so there is
+Cashfree and Razorpay have both refused Eraya as a merchant, so for now there is
 nothing for the commercial gate to gate.
+
+**Withheld is not abandoned.** The migration is wanted and is expected to apply;
+it is waiting on a provider, not on a decision to stop charging. An HDFC
+merchant UPI API integration is under active exploration alongside other
+providers, and the file stays on `main`, byte-identical, so that the day one of
+them completes onboarding the gate goes in as written rather than being
+rebuilt.
 
 Push **fails closed**, which is the right behaviour and worth recognising
 rather than working around:

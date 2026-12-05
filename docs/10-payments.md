@@ -9,12 +9,18 @@ Everything below is **test mode**. No live key is configured and no real money
 can be taken.
 
 > **Nothing is for sale.** Razorpay refused merchant activation — they do not
-> onboard dating or matrimony platforms — so Eraya has no payment provider at
-> all. `payments-create-order` refuses every order, and both clients offer no
-> purchase. See [The till](#the-till) for what that is, why hiding the buttons
-> was not enough, and what has to happen before sales can reopen. An
-> eligibility enquiry is out with Cashfree and has not been answered. The
-> architecture below is kept whole and unused, deliberately.
+> onboard dating or matrimony platforms — and Cashfree has since refused too, so
+> Eraya has no payment provider at present. `payments-create-order` refuses every
+> order, and both clients offer no purchase. See [The till](#the-till) for what
+> that is, why hiding the buttons was not enough, and what has to happen before
+> sales can reopen.
+>
+> **This is deferred, not abandoned.** An HDFC merchant UPI API integration is
+> under active exploration, along with other providers. The architecture below is
+> kept whole and unused deliberately, and the withheld migration
+> `20261125110100_payment_mode_and_commercial_gate.sql` stays on `main` for the
+> same reason: the intention is still to charge, once somebody will process the
+> money.
 
 ## What it costs
 
