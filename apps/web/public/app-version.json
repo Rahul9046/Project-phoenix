@@ -18,11 +18,14 @@
     "   (apps/web/** is in the deploy filter) and costs no Worker CPU.",
     "",
     "NOTE ON v0.1.4: the published 0.1.4 build contains no version check at all,",
-    "so it will never read this file. The notice begins working with v0.1.5."
+    "so it will never read this file. The notice begins working with v0.1.5, so",
+    "0.1.6 is the first release this file can actually announce to anybody -- the",
+    "v0.1.5 population reads it, and the v0.1.4 population still has to be told",
+    "by hand."
   ],
   "android": {
-    "version": "0.1.5",
-    "versionCode": 7,
+    "version": "0.1.6",
+    "versionCode": 8,
     "downloadUrl": "https://eraya.app/downloads/eraya.apk"
   }
 }
