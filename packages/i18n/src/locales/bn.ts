@@ -360,6 +360,41 @@ export const bn: Translations = {
     readMore: "আরও পড়ুন",
     filters: "ছাঁকনি",
     filterReligion: "ধর্ম",
+
+    /*
+     * How far to look, and saying where somebody is.
+     *
+     * Measured against production on 2026-12-05: 77% of members have nobody
+     * eligible in their own city and 59% have nobody in their own state, so
+     * nationwide is the only honest default and the work of this copy is to say
+     * WHERE a person is rather than to hide it. Nothing here ever announces a
+     * widening Eraya performed on its own, because it never performs one.
+     *
+     * `{place}` is a city or a state name, already localised by the city
+     * dataset; `{count}` is a number of people, never a distance.
+     */
+    reachLabel: "কোথায় খুঁজব",
+    reachCity: "আমার শহর",
+    reachState: "আমার রাজ্য",
+    reachCountry: "সারা ভারত",
+    reachHelp: "আপনি যা-ই বাছুন, Eraya আগে আপনার সবচেয়ে কাছের মানুষদের পরিচয় করায়।",
+    reachPinnedByFilter: "আপনি নিজে শহর বেছেছেন, তাই সেটিই ব্যবহার হচ্ছে।",
+    groupInCity: "{city}-তে",
+    groupInState: "{state}-এর অন্যত্র",
+    groupElsewhere: "ভারতের অন্যত্র",
+    widerThanCityNotice: "আজ {city}-তে নতুন কেউ নেই, তাই এই পরিচয়গুলি কিছুটা দূরের।",
+    beyondOne: "এর বাইরে আরও 1 জন",
+    beyondMany: "এর বাইরে আরও {count} জন",
+    widenToState: "{state} জুড়েও দেখুন",
+    widenToCountry: "সারা ভারতেও দেখুন",
+    emptyNarrowTitle: "{place}-তে নতুন কেউ নেই।",
+    emptyNarrowBodyOne:
+      "কিছুটা দূরে আরও 1 জন আছেন। আরও দূরে দেখা বিনামূল্যে, এবং আপনি যখন চান বদলে নিতে পারেন।",
+    emptyNarrowBodyMany:
+      "কিছুটা দূরে আরও {count} জন আছেন। আরও দূরে দেখা বিনামূল্যে, এবং আপনি যখন চান বদলে নিতে পারেন।",
+    emptyNarrowBodyNone:
+      "এখন আরও দূরেও কেউ নেই। নতুন সদস্য নিয়মিত আসছেন — আপনার কিছু করার নেই।",
+    reachSaved: "সংরক্ষিত",
   },
 
   connections: {

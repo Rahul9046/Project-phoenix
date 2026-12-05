@@ -29,6 +29,8 @@ Three things, none of which any other check can do.
 | `npm run blocks:local:mutations` | That each part of that enforcement **fails when its rule is removed** |
 | `npm run privacy:local` | That a member who keeps their photographs for mutual connections actually withholds them — the bytes, a new signature, a remembered path, and the one hour an already-issued signed URL cannot be taken back |
 | `npm run privacy:local:mutations` | That each of the seven controls behind that **fails when its rule is removed**, and which `security definer` marker is the load-bearing one |
+| `npm run reach:local` | That the stored discovery reach really decides the three tiers — and that widening it **recycles nobody**, relaxes no other rule, and leaves an explicitly chosen city filter in charge |
+| `npm run reach:local:mutations` | That each of those **fails when its rule is removed** — a pass no longer counting as a decision, the reach ignored, the counts filtered by the line they describe, demonstration isolation dropped from the clause that moved |
 | `npm run security:invariants` | Structure only — reads the migrations, executes nothing |
 
 The last one needs nothing at all and is the weakest. A policy that reads
@@ -218,3 +220,51 @@ What *was* genuinely wrong is the comment, which claimed storage was off
 "matching the project". It has been corrected in place, because a stale comment
 that reads as a production risk costs a reviewer real time — it cost this
 project a finding in a launch report.
+
+## ❗ Deploying one migration when an earlier one is deliberately withheld
+
+`supabase db push` has no way to target a single file, and that becomes a
+problem the moment the repository holds a migration you have chosen not to
+apply. Today that is
+`20261125110100_payment_mode_and_commercial_gate.sql` — withheld because
+Cashfree and Razorpay have both refused Eraya as a merchant, so there is
+nothing for the commercial gate to gate.
+
+Push **fails closed**, which is the right behaviour and worth recognising
+rather than working around:
+
+```
+Found local migration files to be inserted before the last migration
+on remote database.
+  Rerun the command with --include-all flag to apply these migrations:
+  supabase/migrations/20261125110100_payment_mode_and_commercial_gate.sql
+```
+
+❗ **Do not reach for `--include-all`.** It applies the withheld migration too.
+And do **not** use `supabase migration repair --status reverted`: that lies to
+the ledger about what production contains, and the repository then disagrees
+with the database for ever.
+
+The way that works is to withhold the file for the length of the push, and to
+prove what will happen before it happens — `db push` does have a `--dry-run`:
+
+```bash
+# 1. Move the withheld migration out of the directory (keep it; do not delete).
+mv supabase/migrations/20261125110100_payment_mode_and_commercial_gate.sql /tmp/
+
+# 2. Prove exactly one migration is proposed. Reads production, writes nothing.
+npx supabase db push --linked --dry-run
+#    Would push these migrations:
+#     • 20261205100100_discovery_reach.sql
+
+# 3. Push.
+npx supabase db push --linked
+
+# 4. Put the file back, and verify it came back byte-identical.
+mv /tmp/20261125110100_payment_mode_and_commercial_gate.sql supabase/migrations/
+git status --short supabase/migrations/      # must be empty
+```
+
+Step 4 is not tidying. The file is on `main`, and production will hold that
+migration one day; losing it leaves the ledger referring to a migration whose
+text exists nowhere. Check `git status` rather than trusting the `mv`.

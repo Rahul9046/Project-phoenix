@@ -4,6 +4,13 @@ import {
   type ReportReasonCode,
   type TranslationKey,
 } from "@eraya/i18n";
+import {
+  DEFAULT_DISCOVERY_REACH,
+  NO_AVAILABILITY,
+  isDiscoveryReach,
+  type DiscoveryAvailability,
+  type DiscoveryReach,
+} from "@eraya/discovery";
 
 import { supabase } from "@/lib/supabase/client";
 import type {
@@ -169,6 +176,124 @@ export async function getIntroductions(
  * waste on mobile data. The visibility rule is the same one `member_profile`
  * applies, so a blocked member's photos are not reachable here either.
  */
+// ---------------------------------------------------------------------------
+// How far to look
+// ---------------------------------------------------------------------------
+//
+// The preference lives on the member's own row rather than on this device, so
+// it survives a sign-out and follows them to the website. `discover_members`
+// reads it there and gained no parameter, which is what makes the setting work
+// for builds that have never heard of it.
+//
+// ❗ Every read here tolerates the column being absent. The migration is
+// applied separately from the release, so a build can reach a member's phone
+// before the column exists -- and the only honest thing to do in that window is
+// offer no control at all. A control whose write cannot land has the member
+// press it, see nothing happen, and conclude the app is broken.
+
+export type ReachSettings =
+  | { available: false }
+  | { available: true; reach: DiscoveryReach };
+
+export async function getDiscoveryReach(): Promise<ReachSettings> {
+  const { data: auth } = await supabase.auth.getUser();
+  const me = auth.user?.id;
+  if (!me) return { available: false };
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("discovery_reach")
+    .eq("id", me)
+    .maybeSingle();
+
+  /*
+   * An absent column and a genuine failure get the same answer, deliberately,
+   * so there is nothing here to distinguish `42703` / `PGRST204` from a dropped
+   * connection. Both mean "do not draw the control": showing a member a reach
+   * that may not be the one in force is worse than showing none, and the deck
+   * is correct either way because the database applies the stored value
+   * whether or not this screen managed to read it.
+   */
+  if (error || !data) return { available: false };
+
+  const value = (data as { discovery_reach?: unknown }).discovery_reach;
+  return {
+    available: true,
+    reach: isDiscoveryReach(value) ? value : DEFAULT_DISCOVERY_REACH,
+  };
+}
+
+/**
+ * Save how far this member wants Eraya to look.
+ *
+ * An ordinary own-row update through "Members can update their own profile",
+ * the policy every other profile field is written through. The id comes from
+ * the session, never from an argument, so there is nothing here that could be
+ * pointed at somebody else's preference.
+ *
+ * ❗ Only ever called from a press. Nothing calls it on mount, from a focus
+ * effect, or in an empty-deck branch -- a preference that changes by arriving
+ * at a screen is not a preference.
+ */
+export async function setDiscoveryReach(reach: DiscoveryReach): Promise<boolean> {
+  if (!isDiscoveryReach(reach)) return false;
+
+  const { data: auth } = await supabase.auth.getUser();
+  const me = auth.user?.id;
+  if (!me) return false;
+
+  const { error } = await supabase
+    .from("profiles")
+    .update({ discovery_reach: reach })
+    .eq("id", me);
+
+  return !error;
+}
+
+export type AvailabilityResult =
+  | { available: false }
+  | { available: true; counts: DiscoveryAvailability };
+
+/**
+ * How many eligible people lie in each tier, under the filters in force.
+ *
+ * What lets an empty deck say how many people are further away rather than
+ * shrug. It ignores the member's reach on purpose -- its job is to describe
+ * what is beyond it -- and returns counts only, so it discloses that people
+ * exist and never who.
+ */
+export async function getDiscoveryAvailability(
+  filters: DiscoveryFilters,
+): Promise<AvailabilityResult> {
+  const { data, error } = await supabase.rpc("discovery_availability", {
+    min_age: filters.minAge ?? undefined,
+    max_age: filters.maxAge ?? undefined,
+    city_ids: filters.cityIds.length ? filters.cityIds : undefined,
+    language_ids: filters.languageIds.length ? filters.languageIds : undefined,
+    relationship_statuses: filters.relationshipStatuses.length
+      ? filters.relationshipStatuses
+      : undefined,
+    religions: filters.religions.length ? filters.religions : undefined,
+  });
+
+  if (error) return { available: false };
+
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { in_city?: number; in_state?: number; elsewhere?: number }
+    | null
+    | undefined;
+  if (!row) return { available: true, counts: NO_AVAILABILITY };
+
+  return {
+    available: true,
+    counts: {
+      inCity: Number(row.in_city ?? 0),
+      inState: Number(row.in_state ?? 0),
+      elsewhere: Number(row.elsewhere ?? 0),
+    },
+  };
+}
+
 export async function getMemberPhotos(id: string): Promise<string[]> {
   const { data, error } = await supabase.rpc("member_photos", {
     member_id: id,

@@ -991,6 +991,7 @@ export type Database = {
           connections_seen_at: string | null
           created_at: string
           date_of_birth: string | null
+          discovery_reach: Database["public"]["Enums"]["discovery_reach"]
           first_name: string | null
           gender: Database["public"]["Enums"]["gender"] | null
           id: string
@@ -1022,6 +1023,7 @@ export type Database = {
           connections_seen_at?: string | null
           created_at?: string
           date_of_birth?: string | null
+          discovery_reach?: Database["public"]["Enums"]["discovery_reach"]
           first_name?: string | null
           gender?: Database["public"]["Enums"]["gender"] | null
           id: string
@@ -1053,6 +1055,7 @@ export type Database = {
           connections_seen_at?: string | null
           created_at?: string
           date_of_birth?: string | null
+          discovery_reach?: Database["public"]["Enums"]["discovery_reach"]
           first_name?: string | null
           gender?: Database["public"]["Enums"]["gender"] | null
           id?: string
@@ -1560,6 +1563,21 @@ export type Database = {
       }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
+      discovery_availability: {
+        Args: {
+          city_ids?: string[]
+          language_ids?: string[]
+          max_age?: number
+          min_age?: number
+          relationship_statuses?: Database["public"]["Enums"]["relationship_status"][]
+          religions?: Database["public"]["Enums"]["religion"][]
+        }
+        Returns: {
+          elsewhere: number
+          in_city: number
+          in_state: number
+        }[]
+      }
       dismiss_digest_prompt: { Args: never; Returns: undefined }
       set_activity_digest: { Args: { p_wanted: boolean }; Returns: undefined }
       unsubscribe_by_token: { Args: { p_token: string }; Returns: boolean }
@@ -1574,6 +1592,7 @@ export type Database = {
         | "sexual_solicitation"
         | "abuse"
         | "prohibited"
+      discovery_reach: "city" | "state" | "country"
       entitlement_kind: "boolean" | "number"
       gender: "woman" | "man" | "non_binary" | "prefer_not_to_say"
       interest_kind: "interested" | "passed"
@@ -1807,6 +1826,7 @@ export const Constants = {
         "abuse",
         "prohibited",
       ],
+      discovery_reach: ["city", "state", "country"],
       entitlement_kind: ["boolean", "number"],
       gender: ["woman", "man", "non_binary", "prefer_not_to_say"],
       interest_kind: ["interested", "passed"],

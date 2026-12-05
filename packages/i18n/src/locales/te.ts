@@ -360,6 +360,42 @@ export const te: Translations = {
     readMore: "మరింత చదవండి",
     filters: "వడపోత",
     filterReligion: "మతం",
+
+    /*
+     * How far to look, and saying where somebody is.
+     *
+     * Measured against production on 2026-12-05: 77% of members have nobody
+     * eligible in their own city and 59% have nobody in their own state, so
+     * nationwide is the only honest default and the work of this copy is to say
+     * WHERE a person is rather than to hide it. Nothing here ever announces a
+     * widening Eraya performed on its own, because it never performs one.
+     *
+     * `{place}` is a city or a state name, already localised by the city
+     * dataset; `{count}` is a number of people, never a distance.
+     */
+    reachLabel: "ఎంత దూరం చూడాలి",
+    reachCity: "నా నగరం",
+    reachState: "నా రాష్ట్రం",
+    reachCountry: "భారతదేశం అంతటా",
+    reachHelp: "మీరు ఏది ఎంచుకున్నా, Eraya మొదట మీకు అత్యంత దగ్గరి వారిని పరిచయం చేస్తుంది.",
+    reachPinnedByFilter: "మీరే నగరాలను ఎంచుకున్నారు, కాబట్టి అదే ఉపయోగిస్తోంది.",
+    groupInCity: "{city}లో",
+    groupInState: "{state}లో ఇతర ప్రాంతాల్లో",
+    groupElsewhere: "భారతదేశంలో ఇతర ప్రాంతాల్లో",
+    widerThanCityNotice:
+      "ఈరోజు {city}లో కొత్తవారు ఎవరూ లేరు, కాబట్టి ఈ పరిచయాలు కొంత దూరం నుంచి.",
+    beyondOne: "దీనికి ఆవల ఇంకొక్కరు",
+    beyondMany: "దీనికి ఆవల ఇంకా {count} మంది",
+    widenToState: "{state} అంతటా కూడా చూడండి",
+    widenToCountry: "భారతదేశం అంతటా కూడా చూడండి",
+    emptyNarrowTitle: "{place}లో కొత్తవారు ఎవరూ లేరు.",
+    emptyNarrowBodyOne:
+      "కొంత దూరంలో ఇంకొక్కరు ఉన్నారు. దూరం పెంచడం ఉచితం, ఎప్పుడైనా వెనక్కి మార్చుకోవచ్చు.",
+    emptyNarrowBodyMany:
+      "కొంత దూరంలో ఇంకా {count} మంది ఉన్నారు. దూరం పెంచడం ఉచితం, ఎప్పుడైనా వెనక్కి మార్చుకోవచ్చు.",
+    emptyNarrowBodyNone:
+      "ఇప్పుడు దూరంలోనూ ఎవరూ లేరు. కొత్త సభ్యులు క్రమంగా చేరుతున్నారు — మీరు ఏమీ చేయనవసరం లేదు.",
+    reachSaved: "సేవ్ చేయబడింది",
   },
 
   connections: {

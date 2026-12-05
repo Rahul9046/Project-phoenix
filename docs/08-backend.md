@@ -374,6 +374,12 @@ Three policies do the work:
   [22-photograph-visibility.md](22-photograph-visibility.md), which also
   documents the one hour an already-issued signed URL cannot be taken back.
 
+  ❗ **`photo_visibility` must never be bulk-reset.** Members have begun setting
+  it, nothing records the previous value, and a deliberate `connections_only` is
+  indistinguishable from a backfilled row — so an `UPDATE` across the table
+  would publish photographs somebody asked to keep private, with no way back.
+  The rollback table in doc 22 says what is available instead.
+
 Uploads are resized to 1400px and re-encoded as JPEG before leaving the phone.
 Partly size; mostly EXIF. A photo from a camera roll usually carries the GPS
 coordinates of where it was taken, frequently somebody's home, and re-encoding

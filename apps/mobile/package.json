@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@eraya/discovery": "*",
     "@eraya/eligibility": "*",
     "@eraya/i18n": "*",
     "@eraya/legal": "*",

@@ -54,6 +54,8 @@
     "blocks:local": "node scripts/local-blocks.mjs",
     "blocks:local:mutations": "node --no-warnings scripts/block-privacy-mutation-check.mjs",
     "privacy:local": "node scripts/local-photo-privacy.mjs",
+    "reach:local": "node scripts/local-discovery-reach.mjs",
+    "reach:local:mutations": "node --no-warnings scripts/discovery-reach-mutation-check.mjs",
     "privacy:local:mutations": "node --no-warnings scripts/photo-privacy-mutation-check.mjs",
     "containment:local": "node scripts/local-containment.mjs",
     "demonstration:local": "node scripts/local-demonstration.mjs",

@@ -277,8 +277,39 @@ Order matters:
 The reverse order is safe but useless: the web would deploy with the panel
 hidden and show it on the first render after the migration.
 
-**Rolling back** is an `UPDATE`, not a migration: setting every row to
-`eligible_members` restores the previous behaviour exactly, with the controls
-still in place. Dropping the column would need `member_card`'s attribute
-dropped too, and both clients read `photos_restricted` as `false` when it is
-absent, so they survive that — but there is no reason to.
+## ❗ Rolling back: the preference column must never be reset
+
+This section said, until 2026-12-05, that rolling back was an `UPDATE` setting
+every row to `eligible_members`. **That is now wrong and must not be done.**
+It is corrected here rather than deleted, because the old instruction is the
+kind that gets remembered and repeated.
+
+It was true for exactly as long as every row held the backfilled default. The
+day the web deployed, members began making a choice, and **a member has chosen
+`connections_only` in production** — measured, not assumed. Setting every row
+to `eligible_members` would publish the photographs of somebody who asked for
+them to be private, which is the one outcome this feature exists to prevent,
+and it would do it silently and irreversibly: nothing records what the value
+used to be.
+
+There is no narrower version of that statement either. The backfill wrote
+`eligible_members` to everybody and left no marker, so **a deliberate
+`connections_only` is indistinguishable from any other row** — there is nothing
+to exclude from a `WHERE` clause, and no audit trail to restore from.
+
+So the rollback is:
+
+| Want | Do |
+| --- | --- |
+| Stop offering the control | Hide the panel on both clients. A deploy, and an Android release. |
+| Stop enforcing the restriction | **Not available.** It would expose photographs a member restricted. |
+| Undo one member's own choice | Only that member can, on their own screen. |
+
+A member who wants their photographs public again sets the control back
+themselves. That is the whole of it, and it is the correct amount of power for
+anybody else to have over it.
+
+**Dropping the column is also off the table** for the same reason: it is the
+reset above with extra steps. (Mechanically both clients read
+`photos_restricted` as `false` when the attribute is absent, so they would
+survive it — that was never the problem.)
