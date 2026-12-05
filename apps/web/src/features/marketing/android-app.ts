@@ -62,8 +62,10 @@ const REPOSITORY = "Rahul9046/Project-phoenix";
  *
  * This names a release that is **published**, not the next one to be built.
  * `apps/mobile/app.json` may legitimately run ahead of it -- its `versionCode`
- * is the build after this one -- and a visitor is downloading what is on the
- * release, so that is what is recorded and shown here.
+ * is then the build after this one -- and a visitor is downloading what is on
+ * the release, so that is what is recorded and shown here. They agree as of
+ * 0.1.6, which is the normal resting state between releases rather than a thing
+ * to preserve.
  *
  * Shipping a new build is three edits here and a release with the matching tag,
  * in that order: publish the release first, then point this at it, or the site
@@ -71,7 +73,7 @@ const REPOSITORY = "Rahul9046/Project-phoenix";
  */
 const release = {
   /** The build a visitor downloads. Shown to them. */
-  version: "0.1.5",
+  version: "0.1.6",
   /**
    * The git tag of the GitHub release the APK is attached to.
    *
@@ -82,7 +84,7 @@ const release = {
    * older tags keep their names: a published tag is an address too, and the
    * 0.1.4 release goes on answering at the one it was published under.
    */
-  tag: "android-v0.1.5",
+  tag: "android-v0.1.6",
   /**
    * The asset's name on that release, and so the name it is saved under.
    *
@@ -91,7 +93,7 @@ const release = {
    * key. The two `/downloads` addresses below are unchanged and always will be,
    * so no link in circulation cares what the asset is called.
    */
-  asset: "eraya-v0.1.5-production-signed.apk",
+  asset: "eraya-v0.1.6-production-signed.apk",
 } as const;
 
 const assetUrl = `https://github.com/${REPOSITORY}/releases/download/${release.tag}/${release.asset}`;
