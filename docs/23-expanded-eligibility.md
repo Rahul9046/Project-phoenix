@@ -3,17 +3,41 @@
 Admitting adults who have never been married, without Eraya stopping being
 Eraya — and without breaking an Android build somebody already has installed.
 
-**Nothing is live.** The migrations are written and proven against a local
-stack; neither has been applied to production, the switch is shut, and no new
-APK exists. The sequence at the bottom is the whole of what activation means.
+**The rule is in production and switched off.** Both migrations applied on
+2026-12-06 and Android 0.1.8 is published, so steps 1 to 3 of the sequence at
+the bottom are done. Nothing is visible to anybody: the switch is shut, so a
+never-married profile cannot exist and no member sees the preference control.
+What remains is step 4, opening the switch, and step 5, the public copy.
 
 | Gate | State |
 | --- | --- |
-| `20261206100100` + `20261206100200` | **not applied** — this branch carries 79 migration files; production has **76** applied, the other three being these two and the still-deferred `20261125110100` (payments) |
-| `expanded_eligibility_enabled` in `ops_config` | **false**, and it is `false` on apply |
+| `20261206100100` + `20261206100200` | **applied** 2026-12-06 — production went 76 → 78 migrations. `20261125110100` (payments) stays deferred and was withheld during the push |
+| `expanded_eligibility_enabled` in `ops_config` | **false** — present and shut, which is how it applied |
 | `NEXT_PUBLIC_EXPANDED_ELIGIBILITY` | **unset** — the public copy says nothing |
-| Android build that can render the new status | **not built** — 0.1.7 is the newest published, and it cannot |
-| `LEGAL_VERSION` | bumped to `2026-12-06` in this branch, **not deployed** |
+| Android build that can render the new status | **published** — 0.1.8 / `versionCode` 10, `android-v0.1.8`, and the website download points at it |
+| `LEGAL_VERSION` | `2026-12-06`, **deployed** with the merge of #182 |
+
+### What was measured on production after applying
+
+- `relationship_statuses_may_meet` agrees with `packages/eligibility`'s
+  `chaptersMayMeet` on **all 450** argument combinations.
+- The deck-shaping state of all 133 profiles is **fingerprint-identical** before
+  and after: `180a300417c13eca9d9396c52d638dd6`. So are the connection and
+  interest fingerprints.
+- **Nobody was opted in.** `open_to_never_married` and
+  `expanded_eligibility_acknowledged_at` are null on every row, and there are
+  zero `never_married` profiles.
+- With a member session, a profile that has completed onboarding is **refused**
+  the chapter by `profiles_guard_expanded_eligibility`; session-less, the
+  support route still works. Verified against isolated accounts in a
+  transaction that was rolled back.
+
+❗ **The onboarding-restriction window is 26 accounts, not zero.** The design
+note below said all existing members are `onboarding_completed`; production has
+**102** completed members and **26** that are not. None of the 26 has a single
+connection or photograph and 25 have no chapter at all, so the residual is
+confined to abandoned signups — which is the bound the note argues for, at a
+number worth stating rather than rounding to none.
 
 ---
 
@@ -126,11 +150,13 @@ Five separate safeguards, each doing a different job:
 1b. ❗ **Only during onboarding** — the same trigger, second rule, and the one
    that closes the crash rather than containing it. A profile that has already
    completed onboarding can never enter the chapter through any
-   member-originated route. All 123 existing member profiles are
-   `onboarding_completed`, so not one of them can reach the value: not through
-   the website's `/onboarding/relationship` (which does **not** redirect a
-   finished member away), not through the app's Edit profile screen, and not
-   through a hand-written `PATCH`. It is also the right product rule on its own
+   member-originated route. **102 of production's 128 member profiles are
+   `onboarding_completed`** (measured 2026-12-06, not assumed), so not one of
+   those can reach the value: not through the website's
+   `/onboarding/relationship` (which does **not** redirect a finished member
+   away), not through the app's Edit profile screen, and not through a
+   hand-written `PATCH`. The other 26 are the window named below; none of them
+   has a connection or a photograph. It is also the right product rule on its own
    terms — Eraya's members are divorced, separated or widowed, and "never
    married" is not something that happens to somebody afterwards. It is an
    answer an applicant gives.
