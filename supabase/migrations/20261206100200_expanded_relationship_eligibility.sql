@@ -539,7 +539,7 @@ comment on function public.presentable_relationship_status(public.relationship_s
   'A relationship status as a given client can safely render it: never_married becomes NULL for a client that has not declared the expanded-statuses capability, because NULL is the one value every installed build already handles. Never changes any other value.';
 
 -- ---------------------------------------------------------------------------
--- The write guard: the value cannot be stored until the switch is on
+-- The write guard: two rules about who may enter this chapter at all
 -- ---------------------------------------------------------------------------
 --
 -- This is what makes "applying these migrations changes nothing" a fact about
@@ -547,17 +547,74 @@ comment on function public.presentable_relationship_status(public.relationship_s
 -- `/rest/v1/profiles` with `relationship_status=never_married` is refused here,
 -- by the same route a client would take.
 --
--- A `check` constraint cannot do this job: it would have to read `ops_config`,
--- and a constraint may only call immutable functions. A trigger can, and this
--- is one of the two reasons it exists.
+-- A `check` constraint cannot do either job: both read something a constraint
+-- may not -- `ops_config`, and the row's own previous state.
 --
--- The other is the direction of the test. It refuses only a write that MOVES a
+-- Note the DIRECTION of both tests. They refuse only a write that MOVES a
 -- profile INTO `never_married`. A profile already holding the value is left
 -- alone, so turning the switch off does not make 400 other columns on that row
 -- unwritable -- a member whose eligibility has been withdrawn must still be
--- able to edit their name, change their city, and delete their account. The
--- consequence of the switch going off is that they are invisible, which is the
--- read rules' business, not this one's.
+-- able to edit their name, change their city, and delete their account.
+--
+-- ---------------------------------------------------------------------------
+-- RULE 2: ❗ ONLY DURING ONBOARDING, AND THIS IS THE BACKWARD-COMPATIBILITY FIX
+-- ---------------------------------------------------------------------------
+--
+-- A member who has already finished onboarding can never enter this chapter.
+--
+-- WHY, stated as the failure it prevents. Every Android build published before
+-- 0.1.8 compiled a closed `Record<RelationshipStatus, TranslationKey>` and
+-- reads its OWN profile row straight from this table -- not through
+-- `member_profile`, not through `discover_members`, so none of the card-producer
+-- safeguards can reach it. An unknown value therefore throws inside
+-- `packages/i18n`'s `lookup` on the "You" profile screen of a build that is
+-- already on somebody's phone and cannot be recalled.
+--
+-- There is no server-side way to make a pre-0.1.8 bundle render a value it has
+-- never heard of. `NULL` is not an escape either, and that was checked rather
+-- than assumed: `nextRouteFor` runs on every launch and opens with
+-- `if (!profile.relationshipStatus) return routes.relationship`, so a null
+-- would park the member on an onboarding screen that does not offer the option
+-- they chose. A truthy unknown value at least routes correctly and breaks one
+-- screen; a null breaks the whole app for them.
+--
+-- So the only safe answer is that the state cannot arise for anybody who owns
+-- an installed build with history. "Has completed onboarding" is the closest
+-- honest proxy for that, and it is also the right product rule on its own
+-- terms: Eraya's existing members are divorced, separated or widowed, and
+-- "never married" is not a life event that happens to somebody afterwards. It
+-- is an answer an APPLICANT gives, not a correction a member makes.
+--
+-- WHAT THIS CLOSES, exactly: all 123 existing member profiles are
+-- `onboarding_completed`, so not one of them can reach the value through any
+-- route -- the website's `/onboarding/relationship`, which does NOT redirect a
+-- completed member away, the app's Edit profile screen, or a hand-written
+-- PATCH. The reviewed crash path is closed at its source rather than contained
+-- downstream.
+--
+-- ❗ WHAT IT DOES NOT CLOSE, so nobody has to find it. Somebody who signed up
+-- on a pre-0.1.8 build, stopped before finishing, and later completes
+-- onboarding on the website as never-married would still meet the crash on
+-- their own profile screen in that old app. That window is narrow by
+-- construction -- they are a brand-new account with no connections,
+-- conversations or history -- it is bounded to one screen because the routing
+-- above still works, and the web acknowledgement tells them to update the app
+-- before they choose. It cannot be closed from the server, and closing it by
+-- forcing an app-wide update would take the product away from members who are
+-- not affected at all.
+--
+-- `old.onboarding_stage`, never `new`. The onboarding step that writes the
+-- chapter also advances the stage, and several callers write both columns in
+-- one statement -- testing `new` would refuse the legitimate write that creates
+-- the value in the first place.
+--
+-- The bypass for a session-less caller is deliberate and is the same shape
+-- `profiles_guard_account_kind` uses. It leaves the service role a support
+-- route, because a member who gave the wrong answer at onboarding should not be
+-- stuck with it for ever. ❗ The operator has to confirm the member is on 0.1.8
+-- or later BEFORE using it -- that is the whole precondition this guard exists
+-- to protect, and nothing in the database can check it for them.
+-- `docs/23-expanded-eligibility.md` says so where the remedy is written down.
 
 create or replace function public.profiles_guard_expanded_eligibility()
 returns trigger
@@ -565,11 +622,21 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  entering boolean := new.relationship_status = 'never_married'
+    and (tg_op = 'INSERT' or old.relationship_status is distinct from 'never_married');
 begin
-  if new.relationship_status = 'never_married'
-     and (tg_op = 'INSERT' or old.relationship_status is distinct from 'never_married')
-     and not public.expanded_eligibility_active() then
+  if entering and not public.expanded_eligibility_active() then
     raise exception 'expanded relationship eligibility is not enabled';
+  end if;
+
+  if entering
+     and tg_op = 'UPDATE'
+     and old.onboarding_stage = 'onboarding_completed'
+     and auth.uid() is not null then
+    raise exception
+      'never_married may only be chosen during onboarding'
+      using hint = 'An installed Android build older than 0.1.8 cannot render this chapter on its own profile screen.';
   end if;
 
   return new;
@@ -584,7 +651,7 @@ create trigger profiles_guard_expanded_eligibility
   for each row execute function public.profiles_guard_expanded_eligibility();
 
 comment on function public.profiles_guard_expanded_eligibility() is
-  'Refuses a write that moves a profile into never_married while expanded eligibility is switched off. Tests the transition and not the state, so a profile that already holds the value stays editable and deletable after the switch is turned back off.';
+  'Refuses a member-originated write that moves a profile into never_married, either while expanded eligibility is switched off or once that profile has completed onboarding. The second rule is the backward-compatibility fix: an Android build older than 0.1.8 reads its own row straight from profiles and throws on an unrecognised chapter, so the value must never reach a profile that already has an installed app with history. Tests the transition and not the state, so a profile that already holds the value stays fully editable and deletable.';
 
 -- ---------------------------------------------------------------------------
 -- Discovery

@@ -50,6 +50,10 @@
  * the one clause they all live in.
  */
 
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { createClient } from "@supabase/supabase-js";
 
 import { isLocalTarget } from "./lib/probe-target.mjs";
@@ -61,6 +65,8 @@ import {
   EXPANDED_STATUSES_CAPABILITY,
   chaptersMayMeet,
 } from "../packages/eligibility/src/index.ts";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const URL_BASE = process.env.SUPABASE_URL;
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -295,6 +301,100 @@ async function signAs(token, path) {
 }
 
 const photoPathOf = (key) => `${ids[key]}/photo-0.png`;
+
+/*
+ * ---------------------------------------------------------------------------
+ * A pre-0.1.8 Android build, reproduced
+ * ---------------------------------------------------------------------------
+ *
+ * The thing under test in sections 16 and 17 is a bundle already on somebody's
+ * phone. It cannot be imported or changed, so it is carried here as a faithful
+ * copy of the two things it does, taken from the `android-v0.1.7` tag.
+ *
+ * ❗ Both halves are checked rather than trusted. `LEGACY_PROFILE_COLUMNS` is
+ * asserted against the current `SessionProvider.tsx` -- if the column list ever
+ * changes, this probe is exercising a request shape no client sends and says so
+ * -- and the renderer has a must-fail control: it HAS to throw on
+ * `never_married`, or every other assertion in section 16 is passing against a
+ * copy that stopped reproducing the defect.
+ */
+
+/** `SessionProvider`'s own-profile select list at the android-v0.1.7 tag. */
+const LEGACY_PROFILE_COLUMNS =
+  "id, first_name, date_of_birth, gender, seeking, city_id, other_city, " +
+  "relationship_status, religion, languages_undisclosed, phone_verified_at, " +
+  "phone_verified_via, onboarding_stage";
+
+/** The CLOSED three-key map every build up to 0.1.7 compiled. */
+const LEGACY_LABEL_KEYS = {
+  divorced: "onboarding.relationship.divorced",
+  separated: "onboarding.relationship.separated",
+  widowed: "onboarding.relationship.widowed",
+};
+
+/** `packages/i18n`'s `lookup`, before this branch added the non-string guard. */
+function legacyLookup(source, key) {
+  let node = source;
+  for (const segment of key.split(".")) {
+    if (typeof node !== "object" || node === null) return undefined;
+    node = node[segment];
+  }
+  return typeof node === "string" ? node : undefined;
+}
+
+const LEGACY_DICTIONARY = {
+  onboarding: {
+    relationship: { divorced: "Divorced", separated: "Separated", widowed: "Widowed" },
+  },
+};
+
+/**
+ * `you/profile.tsx` at the android-v0.1.7 tag, reduced to the one expression
+ * that matters. Throws a TypeError on a chapter the map does not carry.
+ */
+function legacyRenderChapter(status) {
+  return status
+    ? legacyLookup(LEGACY_DICTIONARY, LEGACY_LABEL_KEYS[status]) ?? ""
+    : null;
+}
+
+/** True when a legacy build would crash rendering this chapter. */
+function legacyWouldCrashOn(status) {
+  try {
+    legacyRenderChapter(status);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The member's own profile, exactly as a legacy build asks for it.
+ *
+ * Direct table read, not an RPC -- which is the whole reason this surface is
+ * dangerous. No capability header, because no build before 0.1.8 sends one.
+ */
+async function legacyOwnProfileRead(token, id) {
+  const r = await asMember(
+    token,
+    `/rest/v1/profiles?id=eq.${id}&select=${encodeURIComponent(LEGACY_PROFILE_COLUMNS)}`,
+    {},
+    false,
+  );
+  const body = await r.json().catch(() => null);
+  return { status: r.status, row: Array.isArray(body) ? body[0] ?? null : null };
+}
+
+/** A member writing their own chapter, the way a hand-written PATCH would. */
+async function patchOwnChapter(token, id, patch, capable = true) {
+  const r = await asMember(
+    token,
+    `/rest/v1/profiles?id=eq.${id}`,
+    { method: "PATCH", body: JSON.stringify(patch) },
+    capable,
+  );
+  return { status: r.status, body: await r.text() };
+}
 
 async function setSwitch(on) {
   const { error } = await db
@@ -1107,10 +1207,23 @@ async function main() {
     method: "PATCH",
     body: JSON.stringify({ relationship_status: "never_married" }),
   });
+  const selfAckBody = await selfAck.text();
   ok(
     selfAck.status >= 400,
     "...including through a direct PATCH as the member",
     `status ${selfAck.status}`,
+  );
+  /*
+   * ❗ Which rule refused matters. This member has finished onboarding, so the
+   * backward-compatibility rule would refuse them too -- and an assertion that
+   * only checked "4xx" would go green with the acknowledgement constraint
+   * deleted. Section 16 asserts the onboarding rule on its own terms; this one
+   * has to name the constraint.
+   */
+  ok(
+    /only be chosen during onboarding/.test(selfAckBody),
+    "...and section 16 owns that refusal, which is the onboarding rule",
+    selfAckBody.slice(0, 180),
   );
 
   const { error: withAck } = await db
@@ -1215,6 +1328,259 @@ async function main() {
     .maybeSingle();
   ok(!gone, "...leaving no profile row behind");
   delete ids.nmMan2;
+
+  // -------------------------------------------------------------------------
+  section("16. ❗ The legacy own-profile read, which no card producer can reach");
+  // -------------------------------------------------------------------------
+  //
+  // The one surface the client-capability guard cannot protect: both apps read
+  // their OWN row straight from `profiles`. The fix is therefore not a filter
+  // but a rule about what may ever be stored -- so this section proves the rule,
+  // against real rows, through the request a v0.1.7 bundle actually sends.
+
+  const columnsNow = fs.readFileSync(
+    path.join(ROOT, "apps/mobile/src/features/auth/SessionProvider.tsx"),
+    "utf8",
+  );
+  ok(
+    columnsNow.includes(LEGACY_PROFILE_COLUMNS.replace(/" \+\n\s*"/g, "")),
+    "the legacy select list is still the list this client sends",
+    "if this fails, the probe is exercising a request shape nobody sends",
+  );
+
+  ok(
+    legacyWouldCrashOn("never_married"),
+    "❗ control: a v0.1.7 bundle CRASHES on never_married",
+    "the reproduction has drifted, so nothing below means anything",
+  );
+  ok(
+    !legacyWouldCrashOn("divorced") && !legacyWouldCrashOn(null),
+    "...and does not crash on anything it was built to render",
+  );
+
+  // The fix. A finished member cannot enter the chapter, even with a valid
+  // acknowledgement, even calling the REST API by hand.
+  const completedPatch = await patchOwnChapter(tokens.declined, ids.declined, {
+    relationship_status: "never_married",
+    expanded_eligibility_acknowledged_at: new Date().toISOString(),
+    open_to_never_married: false,
+  });
+  ok(
+    completedPatch.status >= 400,
+    "❗ a member who has finished onboarding cannot enter the chapter",
+    `status ${completedPatch.status} ${completedPatch.body.slice(0, 160)}`,
+  );
+  ok(
+    /only be chosen during onboarding/.test(completedPatch.body),
+    "...and is refused by the onboarding rule, not by a missing acknowledgement",
+    completedPatch.body.slice(0, 200),
+  );
+
+  // Without the capability header too -- a legacy client sends none, and the
+  // refusal must not depend on one.
+  const legacyPatch = await patchOwnChapter(
+    tokens.notAsked,
+    ids.notAsked,
+    {
+      relationship_status: "never_married",
+      expanded_eligibility_acknowledged_at: new Date().toISOString(),
+      open_to_never_married: false,
+    },
+    false,
+  );
+  ok(
+    legacyPatch.status >= 400,
+    "...and the refusal does not depend on the capability header",
+    `status ${legacyPatch.status}`,
+  );
+
+  // And the state it protects: every established member's own read is a value
+  // a v0.1.7 bundle can render.
+  for (const key of ["notAsked", "opened", "declined", "divorcedMan", "widowedMan"]) {
+    const own = await legacyOwnProfileRead(tokens[key], ids[key]);
+    ok(
+      own.status === 200 && own.row !== null,
+      `${key}: the legacy own-profile read still succeeds`,
+      `status ${own.status}`,
+    );
+    ok(
+      !legacyWouldCrashOn(own.row?.relationship_status ?? null),
+      `${key}: ...and a v0.1.7 bundle renders what it returned`,
+      JSON.stringify(own.row?.relationship_status),
+    );
+  }
+
+  /*
+   * ❗ The residual, asserted rather than assumed.
+   *
+   * A profile that entered the chapter DURING onboarding does hold the value,
+   * and its own read hands it back -- so a member in that position who opens a
+   * pre-0.1.8 build still meets the crash on that one screen. The bound is what
+   * matters and is measured here: it is reachable only for an account that had
+   * not finished onboarding, which is an account with no connections,
+   * conversations or history, and the web acknowledgement tells them to update
+   * the app before they choose. `docs/23-expanded-eligibility.md` carries it.
+   */
+  const nmOwn = await legacyOwnProfileRead(tokens.nmMan, ids.nmMan);
+  ok(
+    nmOwn.row?.relationship_status === "never_married",
+    "a never-married member's own read does return the value",
+    JSON.stringify(nmOwn.row?.relationship_status),
+  );
+  ok(
+    legacyWouldCrashOn(nmOwn.row?.relationship_status),
+    "❗ ...so the residual window is real, bounded to accounts that onboarded into it",
+  );
+  ok(
+    nmOwn.row?.onboarding_stage === "onboarding_completed",
+    "...and that member is otherwise a normal, usable account",
+    JSON.stringify(nmOwn.row?.onboarding_stage),
+  );
+
+  // Entering the chapter mid-onboarding still works, which is the path the
+  // rule must not block.
+  await db
+    .from("profiles")
+    .update({ onboarding_stage: "onboarding_started", relationship_status: "divorced" })
+    .eq("id", ids.widowedMan);
+  const midOnboarding = await patchOwnChapter(tokens.widowedMan, ids.widowedMan, {
+    relationship_status: "never_married",
+    expanded_eligibility_acknowledged_at: new Date().toISOString(),
+    open_to_never_married: false,
+  });
+  ok(
+    midOnboarding.status < 400,
+    "a member still being onboarded CAN enter the chapter",
+    `status ${midOnboarding.status} ${midOnboarding.body.slice(0, 160)}`,
+  );
+  /*
+   * ❗ AND THE SINGLE-STATEMENT FINISH, which is why the guard reads
+   * `old.onboarding_stage` and never `new`.
+   *
+   * A client may legitimately write the chapter and complete onboarding in one
+   * PATCH -- the web's `saveRelationshipStatus` already writes both columns
+   * together, and `onboarding_stage` is member-writable. A guard testing `new`
+   * would refuse an applicant their own last step while refusing nobody it was
+   * meant to refuse, and this assertion is the only thing that tells the two
+   * mistakes apart. It was added because
+   * `npm run eligibility:local:mutations` reported the `new`-vs-`old` mutation
+   * as UNCAUGHT: the earlier version of this section patched the chapter alone,
+   * which the mutated guard allows too.
+   */
+  await db
+    .from("profiles")
+    .update({ onboarding_stage: "onboarding_started", relationship_status: "divorced" })
+    .eq("id", ids.widowedMan);
+  const finishInOne = await patchOwnChapter(tokens.widowedMan, ids.widowedMan, {
+    relationship_status: "never_married",
+    expanded_eligibility_acknowledged_at: new Date().toISOString(),
+    open_to_never_married: false,
+    onboarding_stage: "onboarding_completed",
+  });
+  ok(
+    finishInOne.status < 400,
+    "...and may enter it in the same statement that completes onboarding",
+    `status ${finishInOne.status} ${finishInOne.body.slice(0, 180)}`,
+  );
+
+  await db
+    .from("profiles")
+    .update({
+      relationship_status: "widowed",
+      onboarding_stage: "onboarding_completed",
+      expanded_eligibility_acknowledged_at: null,
+    })
+    .eq("id", ids.widowedMan);
+
+  // A member already in the chapter stays fully editable -- the guard tests the
+  // transition, not the state.
+  const nmEdit = await patchOwnChapter(tokens.nmMan, ids.nmMan, { first_name: "Nikhil" });
+  ok(nmEdit.status < 400, "a never-married member can still edit their own profile",
+    `status ${nmEdit.status} ${nmEdit.body.slice(0, 120)}`);
+  const nmLeaves = await patchOwnChapter(tokens.nmWoman, ids.nmWoman, {
+    relationship_status: "divorced",
+  });
+  ok(nmLeaves.status < 400, "...and can still change away from it",
+    `status ${nmLeaves.status} ${nmLeaves.body.slice(0, 120)}`);
+  await db
+    .from("profiles")
+    .update({ relationship_status: "never_married" })
+    .eq("id", ids.nmWoman);
+
+  // -------------------------------------------------------------------------
+  section("17. Every chapter a legacy client can be handed, rendered by a legacy client");
+  // -------------------------------------------------------------------------
+  //
+  // Requirement 5 as a sweep rather than a list of spot checks. Every surface a
+  // pre-0.1.8 build reads is called WITHOUT the capability header, every
+  // `relationship_status` that comes back is collected, and each one is put
+  // through the v0.1.7 renderer. The claim is the strongest available: nothing
+  // any legacy surface can hand such a build is unrenderable by it.
+
+  const seen = new Set();
+  const record = (value) => seen.add(value === undefined ? null : value);
+
+  const legacyDeck = await deckFor(tokens.opened, {}, false);
+  for (const row of legacyDeck.rows ?? []) record(row.relationship_status);
+  ok(legacyDeck.status === 200, "legacy discovery answers", `status ${legacyDeck.status}`);
+
+  const legacyConnected = await profileFor(tokens.opened, "nmPartner", false);
+  record(legacyConnected.row?.relationship_status);
+  ok(
+    Boolean(legacyConnected.row),
+    "legacy member_profile answers for a connected never-married member",
+  );
+
+  const legacyConversations = await rpcJson(tokens.opened, "my_conversations", {}, false);
+  const conversationRows = Array.isArray(legacyConversations.body)
+    ? legacyConversations.body
+    : [];
+  for (const row of conversationRows) record(row.member?.relationship_status);
+  ok(
+    legacyConversations.status === 200,
+    "legacy my_conversations answers",
+    `status ${legacyConversations.status}`,
+  );
+  /*
+   * ❗ The field is read, not guessed. `conversation_row.member` is a nested
+   * `member_card`, so `row.member.relationship_status` is the path -- and a
+   * typo there would record `undefined`, which this sweep treats as null, which
+   * is a value that renders. The sweep would go green having inspected nothing.
+   * So the row's own shape is asserted first.
+   */
+  const partnerRow = conversationRows.find(
+    (row) => row.connection_id === connectionId,
+  );
+  ok(
+    partnerRow !== undefined && "relationship_status" in (partnerRow.member ?? {}),
+    "...and the conversation row carries a member card this sweep can read",
+    JSON.stringify(Object.keys(partnerRow?.member ?? {})),
+  );
+  ok(
+    partnerRow?.member?.relationship_status === null,
+    "...whose never-married chapter arrives as NULL, which a v0.1.7 bundle renders",
+    JSON.stringify(partnerRow?.member?.relationship_status),
+  );
+
+  for (const key of ["notAsked", "opened", "declined"]) {
+    const own = await legacyOwnProfileRead(tokens[key], ids[key]);
+    record(own.row?.relationship_status);
+  }
+
+  const values = [...seen];
+  note(`chapters a legacy client was handed: ${JSON.stringify(values)}`);
+  ok(values.length >= 2, "the sweep collected something to grade", JSON.stringify(values));
+  const crashers = values.filter((v) => legacyWouldCrashOn(v));
+  ok(
+    crashers.length === 0,
+    "❗ every chapter a legacy client was handed renders in a v0.1.7 bundle",
+    JSON.stringify(crashers),
+  );
+  ok(
+    !values.includes("never_married"),
+    "...and never_married was not among them, on any surface",
+    JSON.stringify(values),
+  );
 
   // -------------------------------------------------------------------------
   await cleanup();

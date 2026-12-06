@@ -418,6 +418,7 @@ export const en = {
       acknowledgeLede: "Eraya is for people whose marriage ended. Choosing this means you are here to meet them, and that you understand most people here are starting again rather than starting out.",
       acknowledgeConfirm: "I understand, and that is who I am hoping to meet.",
       acknowledgeDetail: "You will not be introduced to other members who have never been married. Members who have been married see you only if they have said they are open to it.",
+      acknowledgeAppNotice: "If you already have the Eraya app on your phone, update it to the latest version. An older version cannot show this answer on your own profile.",
       acknowledgeError: "Please confirm this to continue.",
       trustNote: "Eraya does not check this. It is taken on trust, the same way you are trusting everyone else here.",
     },

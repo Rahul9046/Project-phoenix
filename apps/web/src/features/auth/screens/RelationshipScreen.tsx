@@ -36,6 +36,15 @@ export function RelationshipScreen({
     <RelationshipForm
       stored={session.profile.relationshipStatus}
       expansionActive={expansionActive}
+      /*
+       * ❗ This screen is reachable AFTER onboarding. `redirectFor` returns
+       * null for it as soon as basics, seeking and city are present, and does
+       * not consider the stage -- so a finished member can open
+       * /onboarding/relationship and change their chapter, which is precisely
+       * the route the backward-compatibility review found. The fourth option
+       * is withheld from them here, and Postgres refuses the write regardless.
+       */
+      onboardingCompleted={session.stage === "onboardingCompleted"}
     />
   );
 }
@@ -43,9 +52,11 @@ export function RelationshipScreen({
 function RelationshipForm({
   stored,
   expansionActive,
+  onboardingCompleted,
 }: {
   stored: RelationshipStatus | null;
   expansionActive: boolean;
+  onboardingCompleted: boolean;
 }) {
   const t = useT();
   const router = useRouter();
@@ -75,7 +86,12 @@ function RelationshipForm({
    * reason that is nothing to do with them. `relationshipOptions` still carries
    * it, so a stored value always has a label.
    */
-  const options = neverMarriedIsOffered(expansionActive)
+  const options = neverMarriedIsOffered(expansionActive, {
+    onboardingCompleted,
+    // A member already in this chapter must still see it selected and be able
+    // to change away from it.
+    alreadyChosen: stored === "never_married",
+  })
     ? relationshipOptions
     : establishedRelationshipOptions;
 
@@ -173,6 +189,17 @@ function RelationshipForm({
             </p>
             <p className="mt-2 text-sm leading-relaxed text-ink-subtle">
               {t("onboarding.relationship.acknowledgeDetail")}
+            </p>
+            {/*
+              ❗ The only containment available for the one window the server
+              cannot close. Somebody who signed up on a pre-0.1.8 Android build,
+              stopped before finishing, and completes onboarding here would meet
+              a crash on that old app's own-profile screen -- because an
+              installed bundle cannot be taught a chapter it has never heard of.
+              Said before they choose rather than discovered afterwards.
+            */}
+            <p className="mt-2 text-sm leading-relaxed text-ink-subtle">
+              {t("onboarding.relationship.acknowledgeAppNotice")}
             </p>
             <div className="mt-4">
               <SelectableOption

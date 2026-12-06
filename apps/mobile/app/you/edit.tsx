@@ -123,15 +123,22 @@ function EditForm({
   const expansionActive = useExpandedEligibility();
 
   /*
-   * The picker offers the fourth chapter only while the expansion is on -- and
-   * always to a member who already holds it, who must be able to see their own
-   * answer selected and to change away from it. `=== true` because null means
-   * "still asking", which is not yes.
+   * ❗ Every member who reaches this screen has finished onboarding, so the
+   * fourth chapter is offered ONLY to somebody already in it -- who must be
+   * able to see their own answer selected and to change away from it.
+   *
+   * Nobody can move INTO it from here. That is the backward-compatibility rule
+   * in `neverMarriedIsOffered`, and `profiles_guard_expanded_eligibility`
+   * refuses the write in Postgres regardless of what this screen offers: an
+   * Android build older than 0.1.8 reads its own row straight from `profiles`
+   * and throws on a chapter it has never heard of.
    */
-  const chapterOptions =
-    neverMarriedIsOffered(expansionActive === true) || alreadyNeverMarried
-      ? relationshipOptions
-      : establishedRelationshipOptions;
+  const chapterOptions = neverMarriedIsOffered(expansionActive === true, {
+    onboardingCompleted: true,
+    alreadyChosen: alreadyNeverMarried,
+  })
+    ? relationshipOptions
+    : establishedRelationshipOptions;
 
   const needsAcknowledgement = needsExpandedEligibilityAcknowledgement(
     relationship,

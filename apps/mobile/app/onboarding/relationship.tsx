@@ -60,7 +60,15 @@ export default function RelationshipStep() {
    * one screen where the choice is consequential, is worse than one that
    * appears on the next render.
    */
-  const options = neverMarriedIsOffered(expansionActive === true)
+  const options = neverMarriedIsOffered(expansionActive === true, {
+    /*
+     * Passed explicitly rather than assumed from the fact that this is an
+     * onboarding screen. A member can reach it again through Edit profile's
+     * sibling, and the one place that decides is the shared rule.
+     */
+    onboardingCompleted: profile?.stage === "onboarding_completed",
+    alreadyChosen: profile?.relationshipStatus === "never_married",
+  })
     ? relationshipOptions
     : establishedRelationshipOptions;
 
@@ -148,6 +156,15 @@ export default function RelationshipStep() {
           </Text>
           <Text variant="caption" tone="subtle">
             {t("onboarding.relationship.acknowledgeDetail")}
+          </Text>
+          {/*
+            Shown on this client too, even though a build new enough to offer
+            this option can obviously render it. The member may have Eraya on a
+            second phone, and the sentence is about their account rather than
+            about the app they happen to be holding.
+          */}
+          <Text variant="caption" tone="subtle">
+            {t("onboarding.relationship.acknowledgeAppNotice")}
           </Text>
           <View style={{ marginTop: space.xs }}>
             <SelectionCard

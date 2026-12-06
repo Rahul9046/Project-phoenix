@@ -115,13 +115,25 @@ is affected. There is no app-version header anywhere, no table recording an app
 version, and 0.1.4 has no update check at all — so the server cannot tell how
 old a client is, and adoption of a fixed one cannot be measured.
 
-Four separate safeguards, each doing a different job:
+Five separate safeguards, each doing a different job:
 
 1. **The switch.** While `expanded_eligibility_enabled` is false,
    `profiles_guard_expanded_eligibility` refuses any write that moves a profile
    into `never_married`. No profile can hold the value, so there is nothing for
    an installed build to fail to render. **This is what makes applying the
    migrations inert.**
+
+1b. ❗ **Only during onboarding** — the same trigger, second rule, and the one
+   that closes the crash rather than containing it. A profile that has already
+   completed onboarding can never enter the chapter through any
+   member-originated route. All 123 existing member profiles are
+   `onboarding_completed`, so not one of them can reach the value: not through
+   the website's `/onboarding/relationship` (which does **not** redirect a
+   finished member away), not through the app's Edit profile screen, and not
+   through a hand-written `PATCH`. It is also the right product rule on its own
+   terms — Eraya's members are divorced, separated or widowed, and "never
+   married" is not something that happens to somebody afterwards. It is an
+   answer an applicant gives.
 
 2. **The client-capability header.** Both current clients send
    `x-eraya-supports: expanded-statuses`. `discovery_candidates` withholds a
@@ -142,18 +154,55 @@ Four separate safeguards, each doing a different job:
    does nothing for a build already installed — those carry the old code — but
    it makes the next enum addition a one-release change instead of two.
 
-### The one thing none of that closes
+### The own-profile read, and why it needed a rule rather than a filter
 
-A member's **own** profile screen. Both apps read their own row straight from
-`profiles`, not through a card producer, so a member who chooses `never_married`
-on the website and then opens a pre-0.1.8 build crashes on the one screen that
-shows their chapter back to them.
+Both apps read their **own** row straight from `profiles` — not through
+`member_profile`, not through `discover_members` — so none of the card-producer
+safeguards can reach it. A pre-0.1.8 build therefore throws on its own "You"
+profile screen if its row holds a chapter it has never heard of.
 
-Stated rather than discovered, and it is why the Android release is a
-prerequisite of activation and not a follow-up to it. The blast radius is one
-screen, for a member who would have had to be on an old build and chosen the new
-chapter elsewhere. `eligibility.opennessAppNotice` tells members on the
-preference screen to update the app, in all six languages.
+There is no server-side way around that. The value cannot be filtered out of a
+table read, and **`NULL` is not an escape either** — checked rather than
+assumed: `nextRouteFor` runs on every launch and opens with
+`if (!profile.relationshipStatus) return routes.relationship`, so a null on a
+finished profile would park the member on an onboarding screen that does not
+offer the chapter they chose. A truthy unknown value at least routes correctly
+and breaks one screen; a null breaks the whole app for them.
+
+So the fix is safeguard 1b: the state cannot arise for anybody who already has
+an installed build with history.
+
+#### What is left, exactly
+
+Somebody who signed up on a pre-0.1.8 build, **stopped before finishing
+onboarding**, and later completes it on the website as never-married would still
+meet the crash in that old app. That is the whole of the remaining window, and
+it is bounded three ways:
+
+- it is reachable only for an account that had not finished onboarding — no
+  connections, no conversations, no history to lose;
+- it is one screen. The routing above still works, so they are not locked out
+  of the app, and every other screen renders;
+- they are told before they choose.
+  `onboarding.relationship.acknowledgeAppNotice` sits inside the
+  acknowledgement block on both clients, in all six languages: *"If you already
+  have the Eraya app on your phone, update it to the latest version. An older
+  version cannot show this answer on your own profile."*
+
+It cannot be closed from the server, and closing it by forcing an app-wide
+minimum version would take the product away from members who are not affected at
+all — and would not even work, because the update notice in those builds is
+advisory and 0.1.4 does not read `app-version.json` at any point.
+
+#### If somebody does need their chapter corrected afterwards
+
+`profiles_guard_expanded_eligibility` bypasses its onboarding rule when
+`auth.uid()` is null, which is the same shape `profiles_guard_account_kind`
+uses. So the service role can set it for a member who asks.
+
+❗ **The operator must confirm the member is on 0.1.8 or later first.** That
+precondition is the entire reason the rule exists, and nothing in the database
+can check it for them.
 
 ---
 
@@ -323,11 +372,11 @@ Withdraw the control if the feature is retired; do not rewrite the preference.
 
 | Command | What it proves | Result |
 | --- | --- | --- |
-| `npm run eligibility:local` | the whole rule against real rows, through the real API | 86/86 |
-| `npm run eligibility:local:mutations` | that each control **fails when its rule is removed** | 11/11 |
+| `npm run eligibility:local` | the whole rule against real rows, through the real API — §16 performs the legacy own-profile read with v0.1.7's exact select list and no capability header, and §17 sweeps every legacy surface and renders what came back through v0.1.7's own renderer | 118/118 |
+| `npm run eligibility:local:mutations` | that each control **fails when its rule is removed**, including the onboarding restriction both ways round — dropped, and reading `new.onboarding_stage` instead of `old` | 13/13 |
 | `npm run security:invariants` | structure, including the new no-inlinable-boundary rule | 63/63 |
 | `npm run digest:invariants` | that the digest's copy of the visibility terms moved with `member_profile` | 155 held, 2 pre-existing failures (both about the runbook's Vault and curl lines, unrelated) |
-| `npm test` | the shared rule over every combination, symmetry included | 291/291 |
+| `npm test` | the shared rule over every combination, symmetry included, plus `legacy-chapter-rendering.test.ts` — v0.1.7's closed label map and pre-hardening `lookup`, carried verbatim, with a must-fail control that requires them to throw | 299/299 |
 | `npm run i18n:check` | 873 keys × 5 locales | pass |
 | `npm run typecheck`, `lint`, `mobile:lint`, `build` | both apps | pass |
 

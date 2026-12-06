@@ -350,6 +350,61 @@ const MUTATIONS = [
       $fn$;`,
   },
   {
+    name: "❗ the onboarding restriction is dropped, so a finished member can enter the chapter",
+    why: "the reviewed crash comes back: a member presses the option on the website and their own profile screen throws in every Android build older than 0.1.8, which cannot be recalled",
+    expect: [
+      "a member who has finished onboarding cannot enter the chapter",
+      "...and is refused by the onboarding rule, not by a missing acknowledgement",
+      "...and the refusal does not depend on the capability header",
+    ],
+    // The guard as it was before the backward-compatibility review: the switch
+    // rule alone.
+    sql: `
+      create or replace function public.profiles_guard_expanded_eligibility()
+      returns trigger language plpgsql security definer set search_path = public as $fn$
+      begin
+        if new.relationship_status = 'never_married'
+           and (tg_op = 'INSERT' or old.relationship_status is distinct from 'never_married')
+           and not public.expanded_eligibility_active() then
+          raise exception 'expanded relationship eligibility is not enabled';
+        end if;
+        return new;
+      end;
+      $fn$;`,
+  },
+  {
+    name: "the onboarding test reads new.onboarding_stage instead of old",
+    why: "the legitimate path breaks instead: the onboarding step writes the chapter and advances the stage in one statement, so nobody could ever choose the chapter at all and the feature would be dead on arrival",
+    /*
+     * The mirror of the mutation above, and the reason `old` is named rather
+     * than `new`. One of these two mistakes refuses everybody and the other
+     * refuses nobody; only testing both shows the line is in the right place.
+     */
+    expect: [
+      "...and may enter it in the same statement that completes onboarding",
+    ],
+    sql: `
+      create or replace function public.profiles_guard_expanded_eligibility()
+      returns trigger language plpgsql security definer set search_path = public as $fn$
+      declare
+        entering boolean := new.relationship_status = 'never_married'
+          and (tg_op = 'INSERT' or old.relationship_status is distinct from 'never_married');
+      begin
+        if entering and not public.expanded_eligibility_active() then
+          raise exception 'expanded relationship eligibility is not enabled';
+        end if;
+        if entering
+           and tg_op = 'UPDATE'
+           -- THE MUTATION: new, not old.
+           and new.onboarding_stage = 'onboarding_completed'
+           and auth.uid() is not null then
+          raise exception 'never_married may only be chosen during onboarding';
+        end if;
+        return new;
+      end;
+      $fn$;`,
+  },
+  {
     name: "the write guard stops refusing while the switch is shut",
     why: "applying the migration to production stops being inert, so the staged rollout's only real safeguard is gone and every installed Android build is exposed the moment somebody picks the new chapter",
     expect: ["a profile cannot move into never_married while the switch is shut"],

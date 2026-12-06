@@ -188,16 +188,34 @@ export function chaptersMayMeet(
 }
 
 /**
- * Whether this member may be offered the never-married chapter at onboarding or
- * when editing their profile.
+ * Whether this member may be offered the never-married chapter.
  *
- * Not "is the switch on" alone. A member who is already divorced, separated or
- * widowed can still change their answer -- people correct a mistyped chapter --
- * so the option is offered to everybody while the expansion is active, and the
- * database's own constraint is what refuses an incoherent combination.
+ * ❗ TWO CONDITIONS, AND THE SECOND ONE IS A BACKWARD-COMPATIBILITY RULE rather
+ * than a product preference.
+ *
+ * An Android build published before 0.1.8 reads its own profile row straight
+ * from `profiles` -- not through a card producer -- and throws on a chapter it
+ * does not recognise. Nothing on the server can make such a bundle render an
+ * unknown value, so the value must never reach a profile whose owner already
+ * has an installed app with history. "Has finished onboarding" is the closest
+ * honest proxy, and `profiles_guard_expanded_eligibility` enforces it in
+ * Postgres where no client can reach around it.
+ *
+ * It is also the right product rule on its own terms: Eraya's members are
+ * divorced, separated or widowed, and "never married" is not something that
+ * happens to somebody afterwards. It is an answer an applicant gives.
+ *
+ * `alreadyChosen` is what keeps a never-married member able to see and change
+ * their own answer. Without it the picker would hide the value they are
+ * currently in, which reads as the product having lost it.
  */
-export function neverMarriedIsOffered(expansionActive: boolean): boolean {
-  return expansionActive;
+export function neverMarriedIsOffered(
+  expansionActive: boolean,
+  { onboardingCompleted = false, alreadyChosen = false } = {},
+): boolean {
+  if (!expansionActive) return false;
+  if (alreadyChosen) return true;
+  return !onboardingCompleted;
 }
 
 /**
