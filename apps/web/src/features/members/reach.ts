@@ -27,7 +27,9 @@ import { createClient } from "@/lib/supabase/server";
  * parameter, so the Android builds already on people's phones -- v0.1.5 and
  * v0.1.6, neither of which knows this setting exists -- immediately honour a
  * narrowing made here. They cannot offer the control, but they cannot
- * contradict it either, which is the better half of that trade.
+ * contradict it either, which is the better half of that trade. Android 0.1.7
+ * is the first build that can offer it, and the older population keeps being
+ * honoured rather than needing to upgrade to be obeyed.
  *
  * ---------------------------------------------------------------------------
  * This code reaches production before the column does

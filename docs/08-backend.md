@@ -284,14 +284,59 @@ state a gender invisible to everybody, which punishes exactly the people most
 likely to have thought about the question. Silence means "no constraint", never
 "no match".
 
-`discover_members` applies **no city filter**, and does order by proximity:
-same city first, then same state, then everywhere else, with the per-viewer daily
-hash as the tiebreak inside each band.
+`discover_members` applies **no city filter of its own**, and does order by
+proximity: same city first, then same state, then everywhere else, with the
+per-viewer daily hash as the tiebreak inside each band.
 
 The distinction matters. Ordering means everyone is still reachable -- a member
 in a town with no other members sees the whole country rather than an empty
 screen -- while someone two streets away is not buried behind someone two
 thousand kilometres away. Filtering by city remains separate, optional and free.
+
+### How far a member wants to look
+
+Since `20261205100100_discovery_reach` a member may narrow that reach for
+themselves. `profiles.discovery_reach` is `country` -- the nationwide behaviour
+described above -- for every account, and a member who chooses `state` or `city`
+is served only their own state or their own city. It is read from their row
+rather than passed as an argument, so the choice survives a sign-out and follows
+them to another device, and `discover_members` kept its signature byte-identical
+so installed builds that know nothing about the setting still honour it.
+
+Three properties are load-bearing, and all three are enforced in SQL rather than
+in prose:
+
+- **The reach can only ever remove rows.** No branch returns somebody the
+  previous function would not have, so narrowing is the only thing it can do.
+- **An explicit `city_ids` selection overrides it.** Cities picked by hand are
+  the same preference stated more precisely, and intersecting the two could only
+  return fewer people than were asked for, or none at all.
+- **It is free.** Nothing on the path reads `entitlements`. A member in a town
+  with four eligible people would otherwise be the one paying to escape it.
+
+`discovery_availability` reports what lies beyond the line and deliberately
+ignores it; filtered by that line it could only ever answer "0 beyond".
+
+❗ **`discovery_reach` must never be bulk-reset, and the column must not be
+dropped.** It has exactly the shape that made `photo_visibility` unrecoverable:
+the default is `country`, nothing records a previous value, and a deliberate
+`country` is indistinguishable from a never-touched row -- so there is no
+`WHERE` clause that separates a member who chose nationwide from one who simply
+never visited the screen. An `UPDATE` across the table would silently widen
+somebody who asked to be shown only their own city, and dropping the column does
+the same thing with extra steps. Rolling the feature back means **withdrawing
+the control, not resetting the preference**:
+
+| Want | Do |
+| --- | --- |
+| Stop offering the choice | Hide the control on both clients. A deploy, and an Android release. The stored reach keeps being honoured, which is correct -- it is still what the member asked for. |
+| Stop honouring a narrowed reach | **Not available.** It would widen members who deliberately narrowed, and nothing distinguishes them from the default. |
+| Undo one member's own choice | Only that member can, on their own screen. |
+
+A member who wants the whole country again sets the control back themselves.
+That is the same conclusion doc 22 reached for photographs, for the same reason,
+and it is the correct amount of power for anybody else to have over a stated
+preference.
 
 It is not a distance calculation. The cities table carries latitude and
 longitude, so one is available, and using it would imply a precision the product
