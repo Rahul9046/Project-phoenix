@@ -301,6 +301,10 @@ for (const [what, re] of [
   ["only positive interests are counted", /i\.kind = 'interested'/],
   ["the sender must have finished onboarding", /p\.onboarding_stage = 'onboarding_completed'/],
   ["demonstration isolation, via the one authority", /public\.accounts_may_meet\(p_member, i\.from_id\)/],
+  [
+    "relationship eligibility, via the one authority",
+    /public\.accounts_relationship_eligible\(p_member, i\.from_id\)/,
+  ],
   ["a suspended recipient is shown no count", /me\.id = p_member and me\.suspended_at is not null/],
   ["a suspended sender is counted by nobody", /p\.suspended_at is null/],
   ["an interest already answered is not counted", /mine\.from_id = p_member and mine\.to_id = i\.from_id/],
@@ -339,6 +343,16 @@ for (const [what, inVisible, inProfile] of [
     /p\.onboarding_stage = 'onboarding_completed'/,
   ],
   ["same account kind", /public\.accounts_may_meet\(p_viewer, p\.id\)/, /public\.accounts_may_meet\(/],
+  /*
+   * Added by 20261206100200. `member_profile` gained the relationship-eligibility
+   * term, so the named-viewer copy had to gain it too -- otherwise the digest
+   * would email somebody about an admirer the product will not show them.
+   */
+  [
+    "relationship eligibility",
+    /public\.accounts_relationship_eligible\(p_viewer, p\.id\)/,
+    /public\.accounts_relationship_eligible\(/,
+  ],
   ["no block in either direction", /member_blocks/, /member_blocks/],
 ]) {
   check(`both carry: ${what}`, inVisible.test(vis) && inProfile.test(prof));
@@ -352,9 +366,9 @@ check(
     // whether the digest should honour it too.
     const where = prof.slice(prof.indexOf("where p.id = member_id"));
     const terms = (where.match(/and (?:not exists|public\.\w+|p\.\w+ =)/g) ?? []).length;
-    return terms === 3;
+    return terms === 4;
   })(),
-  "member_profile applies three visibility terms; if that count changes, member_profile_visible must change with it",
+  "member_profile applies four visibility terms; if that count changes, member_profile_visible must change with it",
 );
 
 check(

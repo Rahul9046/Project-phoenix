@@ -6,6 +6,11 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
+import {
+  CAPABILITY_HEADER,
+  EXPANDED_STATUSES_CAPABILITY,
+} from "@eraya/eligibility";
+
 import type { Database } from "@/lib/supabase/database.types";
 import { getPublicSupabaseConfig, getServiceRoleKey } from "@/lib/supabase/env";
 
@@ -43,6 +48,23 @@ export const createClient = cache(async () => {
   const { url, key } = getPublicSupabaseConfig();
 
   return createServerClient<Database>(url, key, {
+    /*
+     * ❗ What this client can render, declared rather than assumed.
+     *
+     * Postgres withholds a relationship status the caller might not recognise
+     * unless the caller says it can handle one -- a guard that exists for the
+     * installed Android builds, which compile a closed label map and throw on
+     * an unknown value. The website is always the version last deployed, so it
+     * can always render the current enum; it still has to say so, because the
+     * default is the safe answer. Remove this header and discovery quietly
+     * stops returning never-married members, with nothing failing anywhere.
+     *
+     * `@eraya/eligibility` owns both strings, so the clients and the SQL are
+     * checked against one definition rather than against each other.
+     */
+    global: {
+      headers: { [CAPABILITY_HEADER]: EXPANDED_STATUSES_CAPABILITY },
+    },
     cookies: {
       getAll() {
         return cookieStore.getAll();

@@ -109,11 +109,25 @@ export const genderLabelKeys: Record<Gender, TranslationKey> = {
 };
 
 /**
- * The three chapters Eraya is for.
+ * The chapters Eraya is for.
  *
- * There is no "single", here or in the database. Eraya is for one particular
- * point in a life, and adding a fourth option turns it into a general dating
- * app -- which is the one thing the product must not become.
+ * There is no "single", here or in the database, and there never will be.
+ *
+ * ❗ There IS now a fourth entry, and it is not the thing that paragraph used
+ * to warn about. `never_married` is an adult who has never been married and who
+ * confirms, on the same screen, that they are here to meet somebody who is
+ * divorced, separated or widowed; two of them are never introduced to each
+ * other. The rule is `chaptersMayMeet` in `@eraya/eligibility`, and Postgres
+ * enforces it in `relationship_statuses_may_meet` where no client can reach
+ * around it. What would turn Eraya into a general dating app is admitting
+ * people with no interest in the population it exists for, which is precisely
+ * what the confirmation and rule 5 refuse.
+ *
+ * This array is the LABEL SOURCE as well as the picker's options, so the fourth
+ * entry is unconditional. Whether it is offered is a separate question --
+ * `neverMarriedIsOffered` -- because the database refuses to store it until the
+ * expansion is switched on, and a picker that offers a choice the server will
+ * reject is worse than one that does not offer it yet.
  */
 export const relationshipOptions: readonly {
   value: RelationshipStatus;
@@ -135,7 +149,23 @@ export const relationshipOptions: readonly {
     labelKey: "onboarding.relationship.widowed",
     descriptionKey: "onboarding.relationship.widowedBody",
   },
+  {
+    value: "never_married",
+    labelKey: "onboarding.relationship.neverMarried",
+    descriptionKey: "onboarding.relationship.neverMarriedBody",
+  },
 ];
+
+/**
+ * The three that have always been offered.
+ *
+ * Not `relationshipOptions.slice(0, 3)`: a positional slice is a bug waiting
+ * for somebody to reorder the array, and the order above is a product decision
+ * that has changed before.
+ */
+export const establishedRelationshipOptions = relationshipOptions.filter(
+  (option) => option.value !== "never_married",
+);
 
 export const genderOptions: readonly {
   value: Gender;
@@ -216,9 +246,40 @@ export const religionLabelKeys: Record<Religion, TranslationKey> = {
   prefer_not_to_say: "onboarding.religion.preferNotToSay",
 };
 
-export const relationshipLabelKeys: Record<RelationshipStatus, TranslationKey> =
-  {
-    divorced: "onboarding.relationship.divorced",
-    separated: "onboarding.relationship.separated",
-    widowed: "onboarding.relationship.widowed",
-  };
+/**
+ * A stored chapter, as a translation key -- or null when this build has never
+ * heard of it.
+ *
+ * ❗ READ THIS BEFORE REPLACING IT WITH A RECORD AGAIN. It used to be
+ *
+ *     Record<RelationshipStatus, TranslationKey> = { divorced: ..., ... }
+ *
+ * and that cost a crash in every installed build. `relationship_status` is a
+ * Postgres enum; when it gained `never_married`, every APK already on a phone
+ * held a map with three keys, the lookup returned `undefined`, and
+ * `t(undefined)` threw a TypeError inside `packages/i18n`'s `lookup` while a
+ * discovery card was rendering. Not a blank chip -- a white screen, on a build
+ * nobody could recall.
+ *
+ * So the type here is deliberately weaker than the enum and the function is
+ * deliberately total. The next value added to this enum will render as nothing
+ * on a build that predates it, which is what every screen already does for a
+ * member who has not answered the question.
+ *
+ * The screens are expected to handle null, and all of them already did: the
+ * chip has been behind a null check since the column was nullable.
+ *
+ * Derived from `relationshipOptions` rather than restated, so a new chapter is
+ * one entry in one array and not two that can disagree.
+ */
+const RELATIONSHIP_LABEL_KEYS: Partial<Record<string, TranslationKey>> =
+  Object.fromEntries(
+    relationshipOptions.map((option) => [option.value, option.labelKey]),
+  );
+
+export function relationshipLabelKeyFor(
+  status: RelationshipStatus | string | null | undefined,
+): TranslationKey | null {
+  if (!status) return null;
+  return RELATIONSHIP_LABEL_KEYS[status] ?? null;
+}

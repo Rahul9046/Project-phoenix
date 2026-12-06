@@ -251,6 +251,13 @@ export const bn: Translations = {
       separatedBody: "আমি আমার সঙ্গীর থেকে আলাদা থাকি।",
       widowed: "বিধবা / বিপত্নীক",
       widowedBody: "আমি আমার সঙ্গীকে হারিয়েছি।",
+      neverMarried: "কখনও বিবাহিত হইনি",
+      neverMarriedBody: "আমি কখনও বিবাহিত হইনি, এবং আমি এখানে এমন কারও সঙ্গে দেখা করতে এসেছি যিনি বিবাহবিচ্ছিন্ন, আলাদা থাকেন বা সঙ্গীকে হারিয়েছেন।",
+      acknowledgeTitle: "একটি বিষয় স্পষ্ট করে নিই",
+      acknowledgeLede: "Eraya তাঁদের জন্য যাঁদের বিবাহ শেষ হয়েছে। এই বিকল্পটি বেছে নেওয়ার অর্থ আপনি তাঁদেরই সঙ্গে দেখা করতে এসেছেন, এবং আপনি জানেন এখানে বেশিরভাগ মানুষ নতুন করে শুরু করছেন, প্রথমবার নয়।",
+      acknowledgeConfirm: "আমি বুঝেছি, এবং আমি এমন কারও সঙ্গেই দেখা করতে চাই।",
+      acknowledgeDetail: "কখনও বিবাহিত হননি এমন অন্য সদস্যদের সঙ্গে আপনার পরিচয় করানো হবে না। যাঁরা বিবাহিত ছিলেন, তাঁরা আপনাকে তখনই দেখবেন যখন তাঁরা এতে সম্মত হয়েছেন।",
+      acknowledgeError: "এগিয়ে যেতে অনুগ্রহ করে এটি নিশ্চিত করুন।",
       trustNote: "Eraya এটি যাচাই করে না। এটি বিশ্বাসের উপরেই নেওয়া হয়, যেমন আপনিও এখানে বাকি সবাইকে বিশ্বাস করছেন।",
     },
     religion: {
@@ -1014,6 +1021,35 @@ export const bn: Translations = {
     noneChosen: "কোনও ছবি বাছা হয়নি।",
     uploadFailed: "সেই ছবি আপলোড হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।",
     persistFailed: "সেই ছবি সংরক্ষিত হয়নি। আবার চেষ্টা করুন।",
+  },
+
+  /*
+   * Expanded relationship eligibility: who Eraya admits, and each member's own
+   * choice about meeting them.
+   *
+   * `openness*` is a setting, so the wording has to be true of both answers and
+   * flattering to neither -- "this is what you have today" rather than "the
+   * safe option".
+   *
+   * `about*` is the public description, and it is shown only once the expansion
+   * is actually switched on. See NEXT_PUBLIC_EXPANDED_ELIGIBILITY in
+   * docs/23-expanded-eligibility.md: it exists so the website cannot invite
+   * somebody to do something the server would refuse.
+   */
+  eligibility: {
+    opennessTitle: "কখনও বিবাহিত হননি এমন সদস্যদের সঙ্গে পরিচয়",
+    opennessLede: "এখানে কিছু সদস্য কখনও বিবাহিত হননি এবং তাঁরা এমন কারও সঙ্গে দেখা করতে এসেছেন যিনি বিবাহবিচ্ছিন্ন, আলাদা থাকেন বা সঙ্গীকে হারিয়েছেন। তাঁদের সঙ্গে আপনার পরিচয় করানো হবে কি না, সেটি আপনার সিদ্ধান্ত — আপনার হয়ে কিছুই ঠিক করা হয়নি।",
+    opennessGroupLabel: "কখনও বিবাহিত হননি এমন সদস্যদের সঙ্গে পরিচয়",
+    opennessClosed: "শুধু বিবাহবিচ্ছিন্ন, আলাদা থাকেন বা সঙ্গীকে হারিয়েছেন এমন সদস্য",
+    opennessClosedHint: "Eraya এখন পর্যন্ত এভাবেই কাজ করেছে, এবং আজ আপনার কাছে এটিই আছে।",
+    opennessOpen: "কখনও বিবাহিত হননি এমন সদস্যদেরও রাখুন",
+    opennessOpenHint: "তাঁরা আপনার পরিচয়ের তালিকায় বাকি সবার সঙ্গেই দেখা যাবেন। আপনি কাদের সঙ্গে দেখা করেন, তার আর কিছুই বদলায় না।",
+    opennessSaved: "সংরক্ষিত হয়েছে।",
+    opennessFailed: "এটি সংরক্ষণ করা যায়নি। আপনার পরিচয় কাদের সঙ্গে করানো হয়, তা বদলায়নি।",
+    opennessKept: "আপনি যাঁদের সঙ্গে আগেই যুক্ত হয়েছেন, তাঁরা আপনার কথাবার্তায় থেকে যান — আপনি যা-ই বেছে নিন।",
+    opennessAppNotice: "আপনি Eraya অ্যাপও ব্যবহার করলে, এই পরিচয়গুলি সেখানেও দেখতে অ্যাপটি সর্বশেষ সংস্করণে আপডেট করুন।",
+    aboutTitle: "কারা যোগ দিতে পারেন",
+    aboutBody: "Eraya সেই প্রাপ্তবয়স্কদের জন্য যাঁরা বিবাহবিচ্ছিন্ন, আলাদা থাকেন বা সঙ্গীকে হারিয়েছেন। যাঁরা কখনও বিবাহিত হননি এবং নিশ্চিত করেন যে তাঁরা এমন কারও সঙ্গে দেখা করতে এসেছেন, তাঁদেরও যোগ দেওয়ার সুযোগ আছে। কখনও বিবাহিত হননি এমন দুই সদস্যের পরিচয় কখনও একে অপরের সঙ্গে করানো হয় না, এবং যাঁরা বিবাহিত ছিলেন তাঁরা তাঁদের সঙ্গে তখনই দেখা করেন যখন তাঁরা সেটি বেছে নিয়েছেন।",
   },
 
   content: {

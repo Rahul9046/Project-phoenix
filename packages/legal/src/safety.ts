@@ -25,6 +25,23 @@ export const communityGuidelines: LegalDocument = {
           kind: "paragraph",
           text: "Everyone here has been through an ending. That takes a certain amount of courage to follow with a beginning, and it means people arrive carrying things. Treat the person on the other side of the conversation as someone doing something difficult, because they are. Most of what follows is that one idea, spelled out.",
         },
+        /*
+         * ❗ The lede above is deliberately NOT rewritten.
+         *
+         * "A place for divorced, separated and widowed adults" is still true
+         * and is still the point. Broadening the first sentence of the safety
+         * document to list everybody who may join would change what the page
+         * is about -- it is about the community, not the admission rules -- and
+         * would be the dilution this change was asked to avoid.
+         *
+         * What the page does need is the one thing a never-married member here
+         * could get wrong, and it is a conduct point rather than an
+         * eligibility point: they are a guest in somebody else's hard year.
+         */
+        {
+          kind: "paragraph",
+          text: "Some members here have never been married, and joined because they want to meet someone who is divorced, separated or widowed. If that is you, the paragraph above is the whole of what is being asked: the person you are talking to has been through something you have not, and treating it as ordinary conversation rather than as a curiosity is most of what respect looks like here.",
+        },
       ],
     },
     {

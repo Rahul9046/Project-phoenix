@@ -317,6 +317,51 @@ in prose:
 `discovery_availability` reports what lies beyond the line and deliberately
 ignores it; filtered by that line it could only ever answer "0 beyond".
 
+### Which chapters may meet
+
+Eraya is for people whose marriage ended. Since `20261206100200` it also admits
+adults who have **never been married** and who confirm, as a condition of
+storing the status at all, that they are here to meet somebody who is divorced,
+separated or widowed. Two never-married members are never introduced to each
+other, and a member who has been married meets them only if they chose to.
+
+`public.relationship_statuses_may_meet` is the authority and the rule is
+pairwise and symmetric, like `genders_are_compatible` above it. Its **first
+branch** answers true for any pair in which neither side is never-married,
+before the activation switch or either preference is consulted -- which is what
+makes the existing population structurally unreachable by this feature rather
+than merely unaffected by today's defaults.
+
+Three things are enforced in SQL rather than in prose:
+
+- **Nobody is opted in.** `profiles.open_to_never_married` is three-state and
+  arrives `null`, meaning "has not been asked", which is treated as no. `null`
+  and `false` are deliberately distinct, so the product can tell a member who
+  declined from one who has never seen the question.
+- **The confirmation cannot be skipped.**
+  `profiles_never_married_acknowledged` is a check constraint, so a direct
+  `PATCH /rest/v1/profiles` is refused exactly as the screen is.
+- **It is free.** Nothing on the path reads `entitlements`.
+
+And one exception, which is the whole of "do not break existing connections": a
+connection that already exists always satisfies the rule, so withdrawing the
+preference stops new introductions without removing a conversation, a name from
+an inbox, or a photograph somebody could already see.
+
+The value is behind `ops_config.expanded_eligibility_enabled`, which is
+**false** on apply, and behind a client-capability header -- adding a value to
+`relationship_status` crashes every Android build published before 0.1.8.
+`docs/23-expanded-eligibility.md` carries the four safeguards and the activation
+sequence; do not activate without reading it.
+
+❗ **`open_to_never_married` must never be bulk-rewritten.** The three-state
+column avoids `discovery_reach`'s unrecoverable shape -- here `null` and `false`
+ARE distinguishable, so a member who declined can be told apart from one who was
+never asked -- but it is still the member's own answer, and the same rule
+applies: rolling the feature back means **withdrawing the control, not rewriting
+the answers**. Shutting `expanded_eligibility_enabled` needs no `UPDATE` to
+anybody's row, and that is the only rollback there should ever be.
+
 ❗ **`discovery_reach` must never be bulk-reset, and the column must not be
 dropped.** It has exactly the shape that made `photo_visibility` unrecoverable:
 the default is `country`, nothing records a previous value, and a deliberate

@@ -106,7 +106,37 @@ export const relationshipOptions: readonly {
     labelKey: "onboarding.relationship.widowed",
     descriptionKey: "onboarding.relationship.widowedBody",
   },
+  /*
+   * ❗ Present in this array unconditionally, and that is deliberate even
+   * though it must not always be OFFERED.
+   *
+   * This array has two jobs. `RelationshipScreen` reads it to build the picker,
+   * and `MemberPresentation` and the account page read it to turn a stored
+   * value back into a label. Withholding the entry while the expansion is off
+   * would do the second job wrong: a member who connected with a never-married
+   * member before the switch was turned back off would see their chapter
+   * silently disappear from the card.
+   *
+   * So the picker filters, using `neverMarriedIsOffered` from
+   * `@eraya/eligibility`, and the label lookup stays total.
+   */
+  {
+    value: "never_married",
+    labelKey: "onboarding.relationship.neverMarried",
+    descriptionKey: "onboarding.relationship.neverMarriedBody",
+  },
 ];
+
+/**
+ * The three chapters that have always been offered.
+ *
+ * Not `relationshipOptions.slice(0, 3)`: a positional slice is a bug waiting
+ * for somebody to reorder the array, and the order here is a product decision
+ * that has changed before.
+ */
+export const establishedRelationshipOptions = relationshipOptions.filter(
+  (option) => option.value !== "never_married",
+);
 
 /**
  * Religion, as the member states it.

@@ -922,6 +922,7 @@ export type Database = {
           created_at: string
           date_of_birth: string | null
           discovery_reach: Database["public"]["Enums"]["discovery_reach"]
+          expanded_eligibility_acknowledged_at: string | null
           first_name: string | null
           gender: Database["public"]["Enums"]["gender"] | null
           id: string
@@ -930,6 +931,7 @@ export type Database = {
           legal_version_accepted: string | null
           looking_for: string | null
           onboarding_stage: Database["public"]["Enums"]["onboarding_stage"]
+          open_to_never_married: boolean | null
           other_city: string | null
           photo_visibility: Database["public"]["Enums"]["photo_visibility"]
           phone_number: string | null
@@ -954,6 +956,7 @@ export type Database = {
           created_at?: string
           date_of_birth?: string | null
           discovery_reach?: Database["public"]["Enums"]["discovery_reach"]
+          expanded_eligibility_acknowledged_at?: string | null
           first_name?: string | null
           gender?: Database["public"]["Enums"]["gender"] | null
           id: string
@@ -962,6 +965,7 @@ export type Database = {
           legal_version_accepted?: string | null
           looking_for?: string | null
           onboarding_stage?: Database["public"]["Enums"]["onboarding_stage"]
+          open_to_never_married?: boolean | null
           other_city?: string | null
           photo_visibility?: Database["public"]["Enums"]["photo_visibility"]
           phone_number?: string | null
@@ -986,6 +990,7 @@ export type Database = {
           created_at?: string
           date_of_birth?: string | null
           discovery_reach?: Database["public"]["Enums"]["discovery_reach"]
+          expanded_eligibility_acknowledged_at?: string | null
           first_name?: string | null
           gender?: Database["public"]["Enums"]["gender"] | null
           id?: string
@@ -994,6 +999,7 @@ export type Database = {
           legal_version_accepted?: string | null
           looking_for?: string | null
           onboarding_stage?: Database["public"]["Enums"]["onboarding_stage"]
+          open_to_never_married?: boolean | null
           other_city?: string | null
           photo_visibility?: Database["public"]["Enums"]["photo_visibility"]
           phone_number?: string | null
@@ -1291,6 +1297,7 @@ export type Database = {
         }
         Returns: string
       }
+      expanded_eligibility_active: { Args: never; Returns: boolean }
       genders_are_compatible: {
         Args: {
           candidate_gender: Database["public"]["Enums"]["gender"]
@@ -1557,7 +1564,11 @@ export type Database = {
         | "unclear"
         | "other"
       photo_visibility: "eligible_members" | "connections_only"
-      relationship_status: "divorced" | "separated" | "widowed"
+      relationship_status:
+        | "divorced"
+        | "never_married"
+        | "separated"
+        | "widowed"
       religion:
         | "hindu"
         | "muslim"

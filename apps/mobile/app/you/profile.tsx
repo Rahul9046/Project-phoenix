@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useSession } from "@/features/auth/SessionProvider";
 import {
-  relationshipLabelKeys,
+  relationshipLabelKeyFor,
   religionLabelKeys,
 } from "@/features/auth/types";
 import { useT } from "@/features/i18n/LocaleProvider";
@@ -56,6 +56,7 @@ export default function MyProfile() {
   }, [details.photoPaths]);
 
   const age = profile?.dateOfBirth ? ageFrom(profile.dateOfBirth) : null;
+  const ownChapterKey = relationshipLabelKeyFor(profile?.relationshipStatus);
 
   return (
     <Screen>
@@ -149,13 +150,21 @@ export default function MyProfile() {
           Details
         </Text>
 
-        {profile?.relationshipStatus ? (
+        {/*
+          ❗ Tolerant here for a reason the other screens do not have: this is
+          the member's OWN row, read straight from `profiles` rather than
+          through a card producer, so the server-side guard that keeps an
+          unrecognised status away from an old build cannot help. A member who
+          sets their chapter on the website and then opens an app that predates
+          it reaches exactly this line.
+        */}
+        {ownChapterKey ? (
           <View style={{ marginBottom: space.lg }}>
             <Text variant="labelSm" tone="subtle">
               Chapter
             </Text>
             <Text variant="body" style={{ marginTop: space.xxs }}>
-              {t(relationshipLabelKeys[profile.relationshipStatus])}
+              {t(ownChapterKey)}
             </Text>
           </View>
         ) : null}

@@ -402,6 +402,23 @@ export const en = {
       separatedBody: "I am living apart from my spouse.",
       widowed: "Widowed",
       widowedBody: "I lost my spouse.",
+      /*
+       * The fourth option, and the one that needed a rule rather than a label.
+       *
+       * Somebody who has never been married is not "single" -- that word is
+       * still absent from this product and from the enum. This is an adult who
+       * confirms, on this same screen and in so many words, that they are here
+       * to meet somebody whose marriage ended. The database will not store the
+       * status without that confirmation, and will never introduce two of them
+       * to each other.
+       */
+      neverMarried: "Never married",
+      neverMarriedBody: "I have never been married, and I am here to meet someone who is divorced, separated or widowed.",
+      acknowledgeTitle: "One thing to be clear about",
+      acknowledgeLede: "Eraya is for people whose marriage ended. Choosing this means you are here to meet them, and that you understand most people here are starting again rather than starting out.",
+      acknowledgeConfirm: "I understand, and that is who I am hoping to meet.",
+      acknowledgeDetail: "You will not be introduced to other members who have never been married. Members who have been married see you only if they have said they are open to it.",
+      acknowledgeError: "Please confirm this to continue.",
       trustNote: "Eraya does not check this. It is taken on trust, the same way you are trusting everyone else here.",
     },
     religion: {
@@ -1431,6 +1448,35 @@ export const en = {
    * blames the member -- most people who meet the contact-details rule are
    * simply trying to be easier to reach.
    */
+  /*
+   * Expanded relationship eligibility: who Eraya admits, and each member's own
+   * choice about meeting them.
+   *
+   * `openness*` is a setting, so the wording has to be true of both answers and
+   * flattering to neither -- "this is what you have today" rather than "the
+   * safe option".
+   *
+   * `about*` is the public description, and it is shown only once the expansion
+   * is actually switched on. See NEXT_PUBLIC_EXPANDED_ELIGIBILITY in
+   * docs/23-expanded-eligibility.md: it exists so the website cannot invite
+   * somebody to do something the server would refuse.
+   */
+  eligibility: {
+    opennessTitle: "Introductions with never-married members",
+    opennessLede: "Some members here have never been married and joined to meet someone who is divorced, separated or widowed. Whether we introduce you to them is your decision, and nothing has been decided for you.",
+    opennessGroupLabel: "Introductions with never-married members",
+    opennessClosed: "Only divorced, separated or widowed members",
+    opennessClosedHint: "This is how Eraya has worked until now, and it is what you have today.",
+    opennessOpen: "Include never-married members",
+    opennessOpenHint: "They appear among your introductions alongside everybody else. Nothing else about who you meet changes.",
+    opennessSaved: "Saved.",
+    opennessFailed: "That did not save. Who you are introduced to has not changed.",
+    opennessKept: "Anyone you have already connected with stays in your conversations, whichever you choose.",
+    opennessAppNotice: "If you also use the Eraya app, update it to the newest version to see these introductions there too.",
+    aboutTitle: "Who can join",
+    aboutBody: "Eraya is for adults who are divorced, separated or widowed. It also admits adults who have never been married and who confirm they are here to meet someone who is. Two never-married members are never introduced to each other, and members who have been married meet them only if they have chosen to.",
+  },
+
   content: {
     refused: {
       contact_details:

@@ -251,6 +251,13 @@ export const mr: Translations = {
       separatedBody: "मी माझ्या जोडीदारापासून वेगळा/वेगळी राहतो/राहते.",
       widowed: "विधवा / विधुर",
       widowedBody: "मी माझा जोडीदार गमावला.",
+      neverMarried: "कधीही विवाह झाला नाही",
+      neverMarriedBody: "माझा कधीही विवाह झाला नाही, आणि मी येथे घटस्फोटित, विभक्त किंवा जोडीदार गमावलेल्या व्यक्तीला भेटायला आलो आहे.",
+      acknowledgeTitle: "एक गोष्ट स्पष्ट करू",
+      acknowledgeLede: "Eraya ज्यांचा विवाह संपला आहे त्यांच्यासाठी आहे. हा पर्याय निवडणे म्हणजे तुम्ही त्यांनाच भेटायला आले आहात, आणि येथील बहुतेक लोक नव्याने सुरुवात करत आहेत, पहिल्यांदा नाही, हे तुम्ही समजून घेतले आहे.",
+      acknowledgeConfirm: "मला हे समजले आहे, आणि मला अशाच व्यक्तीला भेटायचे आहे.",
+      acknowledgeDetail: "कधीही विवाह न झालेल्या इतर सदस्यांशी तुमची ओळख करून दिली जाणार नाही. ज्यांचा विवाह झाला आहे ते तुम्हाला तेव्हाच पाहतील जेव्हा त्यांनी यासाठी संमती दिली असेल.",
+      acknowledgeError: "पुढे जाण्यासाठी कृपया याची पुष्टी करा.",
       trustNote: "Eraya याची पडताळणी करत नाही. हे विश्वासावर घेतले जाते, जसे तुम्हीही येथे बाकी सर्वांवर विश्वास ठेवत आहात.",
     },
     religion: {
@@ -1017,6 +1024,35 @@ export const mr: Translations = {
     noneChosen: "कोणताही फोटो निवडलेला नाही.",
     uploadFailed: "तो फोटो अपलोड झाला नाही. कृपया कनेक्शन तपासून पुन्हा प्रयत्न करा.",
     persistFailed: "तो फोटो जतन झाला नाही. कृपया पुन्हा प्रयत्न करा.",
+  },
+
+  /*
+   * Expanded relationship eligibility: who Eraya admits, and each member's own
+   * choice about meeting them.
+   *
+   * `openness*` is a setting, so the wording has to be true of both answers and
+   * flattering to neither -- "this is what you have today" rather than "the
+   * safe option".
+   *
+   * `about*` is the public description, and it is shown only once the expansion
+   * is actually switched on. See NEXT_PUBLIC_EXPANDED_ELIGIBILITY in
+   * docs/23-expanded-eligibility.md: it exists so the website cannot invite
+   * somebody to do something the server would refuse.
+   */
+  eligibility: {
+    opennessTitle: "कधीही विवाह न झालेल्या सदस्यांशी ओळख",
+    opennessLede: "येथील काही सदस्यांचा कधीही विवाह झाला नाही आणि ते घटस्फोटित, विभक्त किंवा जोडीदार गमावलेल्या व्यक्तीला भेटण्यासाठी आले आहेत. तुमची ओळख त्यांच्याशी करून द्यायची की नाही, हा तुमचा निर्णय आहे — तुमच्यासाठी काहीही ठरवले गेले नाही.",
+    opennessGroupLabel: "कधीही विवाह न झालेल्या सदस्यांशी ओळख",
+    opennessClosed: "केवळ घटस्फोटित, विभक्त किंवा जोडीदार गमावलेले सदस्य",
+    opennessClosedHint: "Eraya आजपर्यंत असेच काम करत आले आहे, आणि आज तुमच्याकडे हेच आहे.",
+    opennessOpen: "कधीही विवाह न झालेल्या सदस्यांचाही समावेश करा",
+    opennessOpenHint: "ते तुमच्या ओळखींमध्ये इतर सर्वांसोबत दिसतील. तुम्ही कोणाला भेटता यात अन्य काहीही बदलत नाही.",
+    opennessSaved: "जतन केले.",
+    opennessFailed: "हे जतन झाले नाही. तुमची ओळख कोणाशी करून दिली जाते यात बदल झाला नाही.",
+    opennessKept: "तुम्ही आधीच जोडले गेले आहात अशी कोणतीही व्यक्ती तुमच्या संवादांमध्ये राहते — तुम्ही काहीही निवडा.",
+    opennessAppNotice: "तुम्ही Eraya अ‍ॅपही वापरत असाल, तर या ओळखी तेथेही पाहण्यासाठी तो नवीनतम आवृत्तीत अद्ययावत करा.",
+    aboutTitle: "कोण सहभागी होऊ शकते",
+    aboutBody: "Eraya अशा प्रौढांसाठी आहे जे घटस्फोटित आहेत, विभक्त राहतात किंवा ज्यांनी जोडीदार गमावला आहे. ज्यांचा कधीही विवाह झाला नाही आणि जे अशाच व्यक्तीला भेटायला आले आहेत याची पुष्टी करतात, त्या प्रौढांनाही प्रवेश आहे. कधीही विवाह न झालेल्या दोन सदस्यांची ओळख एकमेकांशी कधीही करून दिली जात नाही, आणि ज्यांचा विवाह झाला आहे ते त्यांना तेव्हाच भेटतात जेव्हा त्यांनी हे निवडले असेल.",
   },
 
   content: {

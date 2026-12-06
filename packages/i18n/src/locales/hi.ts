@@ -252,6 +252,13 @@ export const hi: Translations = {
       separatedBody: "मैं अपने जीवनसाथी से अलग रह रहा/रही हूँ।",
       widowed: "विधवा / विधुर",
       widowedBody: "मैंने अपने जीवनसाथी को खो दिया।",
+      neverMarried: "कभी विवाह नहीं हुआ",
+      neverMarriedBody: "मेरा कभी विवाह नहीं हुआ, और मैं यहाँ किसी तलाकशुदा, अलग रह रहे या जीवनसाथी को खो चुके व्यक्ति से मिलने आया हूँ।",
+      acknowledgeTitle: "एक बात साफ़ कर लें",
+      acknowledgeLede: "Eraya उन लोगों के लिए है जिनका विवाह समाप्त हो चुका है। यह विकल्प चुनने का अर्थ है कि आप उन्हीं से मिलने आए हैं, और आप समझते हैं कि यहाँ के अधिकतर लोग नई शुरुआत कर रहे हैं, पहली शुरुआत नहीं।",
+      acknowledgeConfirm: "मैं समझता/समझती हूँ, और मैं ऐसे ही व्यक्ति से मिलना चाहता/चाहती हूँ।",
+      acknowledgeDetail: "आपका परिचय उन सदस्यों से नहीं कराया जाएगा जिनका कभी विवाह नहीं हुआ। जिनका विवाह हुआ है, वे आपको तभी देखेंगे जब उन्होंने इसके लिए सहमति दी हो।",
+      acknowledgeError: "आगे बढ़ने के लिए कृपया इसकी पुष्टि करें।",
       trustNote: "Eraya इसकी जाँच नहीं करता। इसे भरोसे पर लिया जाता है, जैसे आप यहाँ बाकी सब पर भरोसा कर रहे हैं।",
     },
     religion: {
@@ -1016,6 +1023,35 @@ export const hi: Translations = {
     noneChosen: "कोई फ़ोटो नहीं चुनी गई।",
     uploadFailed: "वह फ़ोटो अपलोड नहीं हुई। कृपया कनेक्शन जाँचकर फिर कोशिश करें।",
     persistFailed: "वह फ़ोटो सहेजी नहीं गई। कृपया फिर कोशिश करें।",
+  },
+
+  /*
+   * Expanded relationship eligibility: who Eraya admits, and each member's own
+   * choice about meeting them.
+   *
+   * `openness*` is a setting, so the wording has to be true of both answers and
+   * flattering to neither -- "this is what you have today" rather than "the
+   * safe option".
+   *
+   * `about*` is the public description, and it is shown only once the expansion
+   * is actually switched on. See NEXT_PUBLIC_EXPANDED_ELIGIBILITY in
+   * docs/23-expanded-eligibility.md: it exists so the website cannot invite
+   * somebody to do something the server would refuse.
+   */
+  eligibility: {
+    opennessTitle: "कभी विवाह न हुए सदस्यों से परिचय",
+    opennessLede: "यहाँ कुछ सदस्यों का कभी विवाह नहीं हुआ और वे किसी तलाकशुदा, अलग रह रहे या जीवनसाथी को खो चुके व्यक्ति से मिलने के लिए जुड़े हैं। आपका परिचय उनसे कराया जाए या नहीं, यह आपका निर्णय है — आपकी ओर से कुछ तय नहीं किया गया है।",
+    opennessGroupLabel: "कभी विवाह न हुए सदस्यों से परिचय",
+    opennessClosed: "केवल तलाकशुदा, अलग रह रहे या जीवनसाथी को खो चुके सदस्य",
+    opennessClosedHint: "Eraya अब तक इसी तरह काम करता आया है, और आज आपके पास यही है।",
+    opennessOpen: "कभी विवाह न हुए सदस्यों को भी शामिल करें",
+    opennessOpenHint: "वे आपके परिचयों में बाकी सबके साथ दिखेंगे। आप किनसे मिलते हैं, इसमें और कोई बदलाव नहीं होता।",
+    opennessSaved: "सहेज लिया गया।",
+    opennessFailed: "यह सहेजा नहीं जा सका। आपका परिचय किनसे कराया जाता है, इसमें कोई बदलाव नहीं हुआ।",
+    opennessKept: "आप जिनसे पहले ही जुड़ चुके हैं, वे आपकी बातचीत में बने रहते हैं — आप जो भी चुनें।",
+    opennessAppNotice: "यदि आप Eraya ऐप भी इस्तेमाल करते हैं, तो इन परिचयों को वहाँ भी देखने के लिए उसे नवीनतम संस्करण में अपडेट करें।",
+    aboutTitle: "कौन जुड़ सकता है",
+    aboutBody: "Eraya उन वयस्कों के लिए है जो तलाकशुदा हैं, अलग रह रहे हैं या जिन्होंने जीवनसाथी को खो दिया है। इसमें वे वयस्क भी जुड़ सकते हैं जिनका कभी विवाह नहीं हुआ और जो पुष्टि करते हैं कि वे ऐसे ही किसी व्यक्ति से मिलने आए हैं। कभी विवाह न हुए दो सदस्यों का परिचय एक-दूसरे से कभी नहीं कराया जाता, और जिनका विवाह हुआ है वे उनसे तभी मिलते हैं जब उन्होंने यह चुना हो।",
   },
 
   content: {

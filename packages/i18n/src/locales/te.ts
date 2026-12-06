@@ -251,6 +251,13 @@ export const te: Translations = {
       separatedBody: "నేను నా జీవిత భాగస్వామికి దూరంగా ఉంటున్నాను.",
       widowed: "భార్య / భర్తను కోల్పోయినవారు",
       widowedBody: "నేను నా జీవిత భాగస్వామిని కోల్పోయాను.",
+      neverMarried: "ఎప్పుడూ వివాహం కాలేదు",
+      neverMarriedBody: "నాకు ఎప్పుడూ వివాహం కాలేదు; విడాకులు తీసుకున్న, వేరుగా ఉంటున్న లేదా జీవిత భాగస్వామిని కోల్పోయిన వారిని కలవడానికే నేను ఇక్కడికి వచ్చాను.",
+      acknowledgeTitle: "ఒక విషయం స్పష్టం చేసుకుందాం",
+      acknowledgeLede: "వివాహం ముగిసిన వారి కోసం Eraya రూపొందింది. ఇది ఎంచుకోవడం అంటే మీరు వారిని కలవడానికే వచ్చారని, ఇక్కడ చాలామంది మొదటిసారి కాదు, తిరిగి కొత్తగా మొదలుపెడుతున్నారని మీకు తెలుసని అర్థం.",
+      acknowledgeConfirm: "నాకు అర్థమైంది, నేను కలవాలనుకుంటున్నది వారినే.",
+      acknowledgeDetail: "ఎప్పుడూ వివాహం కాని ఇతర సభ్యులతో మీకు పరిచయం చేయబడదు. వివాహం అయిన వారు, అందుకు అంగీకరించి ఉంటే మాత్రమే మిమ్మల్ని చూస్తారు.",
+      acknowledgeError: "కొనసాగించడానికి దయచేసి దీన్ని నిర్ధారించండి.",
       trustNote: "Eraya ఇది సరిచూడదు. మీరు ఇక్కడ మిగతా అందరినీ నమ్ముతున్నట్టే, ఇది నమ్మకం మీదే తీసుకోబడుతుంది.",
     },
     religion: {
@@ -1014,6 +1021,35 @@ export const te: Translations = {
     noneChosen: "ఏ ఫోటో ఎంచుకోలేదు.",
     uploadFailed: "ఆ ఫోటో అప్‌లోడ్ కాలేదు. కనెక్షన్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
     persistFailed: "ఆ ఫోటో సేవ్ కాలేదు. దయచేసి మళ్లీ ప్రయత్నించండి.",
+  },
+
+  /*
+   * Expanded relationship eligibility: who Eraya admits, and each member's own
+   * choice about meeting them.
+   *
+   * `openness*` is a setting, so the wording has to be true of both answers and
+   * flattering to neither -- "this is what you have today" rather than "the
+   * safe option".
+   *
+   * `about*` is the public description, and it is shown only once the expansion
+   * is actually switched on. See NEXT_PUBLIC_EXPANDED_ELIGIBILITY in
+   * docs/23-expanded-eligibility.md: it exists so the website cannot invite
+   * somebody to do something the server would refuse.
+   */
+  eligibility: {
+    opennessTitle: "ఎప్పుడూ వివాహం కాని సభ్యులతో పరిచయాలు",
+    opennessLede: "ఇక్కడ కొందరు సభ్యులకు ఎప్పుడూ వివాహం కాలేదు; విడాకులు తీసుకున్న, వేరుగా ఉంటున్న లేదా జీవిత భాగస్వామిని కోల్పోయిన వారిని కలవడానికే వారు చేరారు. వారితో మీకు పరిచయం చేయాలా వద్దా అన్నది మీ నిర్ణయం — మీ తరఫున ఏదీ నిర్ణయించబడలేదు.",
+    opennessGroupLabel: "ఎప్పుడూ వివాహం కాని సభ్యులతో పరిచయాలు",
+    opennessClosed: "విడాకులు తీసుకున్న, వేరుగా ఉంటున్న లేదా జీవిత భాగస్వామిని కోల్పోయిన సభ్యులు మాత్రమే",
+    opennessClosedHint: "Eraya ఇప్పటివరకు ఇలాగే పనిచేసింది, ఈ రోజు మీకు ఉన్నదీ ఇదే.",
+    opennessOpen: "ఎప్పుడూ వివాహం కాని సభ్యులనూ చేర్చండి",
+    opennessOpenHint: "వారు మిగతా అందరితో పాటు మీ పరిచయాలలో కనిపిస్తారు. మీరు ఎవరిని కలుస్తారు అన్నదానిలో మరేదీ మారదు.",
+    opennessSaved: "భద్రపరచబడింది.",
+    opennessFailed: "అది భద్రపరచబడలేదు. మీకు ఎవరు పరిచయం చేయబడతారు అన్నది మారలేదు.",
+    opennessKept: "మీరు ఇప్పటికే కలిసిన వారు మీ సంభాషణలలో ఉండిపోతారు — మీరు ఏది ఎంచుకున్నా.",
+    opennessAppNotice: "మీరు Eraya యాప్‌ను కూడా ఉపయోగిస్తుంటే, ఈ పరిచయాలను అక్కడా చూడటానికి దాన్ని తాజా వెర్షన్‌కు అప్‌డేట్ చేయండి.",
+    aboutTitle: "ఎవరు చేరగలరు",
+    aboutBody: "విడాకులు తీసుకున్న, వేరుగా ఉంటున్న లేదా జీవిత భాగస్వామిని కోల్పోయిన పెద్దల కోసం Eraya రూపొందింది. ఎప్పుడూ వివాహం కాని, అలాంటి వారిని కలవడానికే వచ్చామని నిర్ధారించే పెద్దలకూ ఇది ప్రవేశం ఇస్తుంది. ఎప్పుడూ వివాహం కాని ఇద్దరు సభ్యులను ఒకరికొకరు ఎప్పుడూ పరిచయం చేయరు; వివాహం అయిన వారు వారిని కలవడం, అది తామే ఎంచుకున్నప్పుడే.",
   },
 
   content: {
