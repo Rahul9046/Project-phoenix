@@ -1,0 +1,89 @@
+-- ---------------------------------------------------------------------------
+-- One value, in a migration of its own, and that is not tidiness
+-- ---------------------------------------------------------------------------
+--
+-- `relationship_status` gains `never_married`. Nothing else happens here, and
+-- nothing else CAN happen here.
+--
+-- ❗ WHY THIS FILE EXISTS SEPARATELY. Postgres refuses to let a transaction use
+-- an enum value it added itself. Measured on this project's own Postgres 17
+-- image rather than taken from the documentation:
+--
+--     begin;
+--     alter type t_enum add value 'c';
+--     create function t_fn(x t_enum) returns boolean language sql
+--       as $$ select x = 'c'; $$;
+--     ERROR:  unsafe use of new value "c" of enum type t_enum
+--     HINT:   New enum values must be committed before they can be used.
+--
+-- A `language sql` body is parsed when the function is created, so the literal
+-- is coerced then -- which counts as use. A `check` constraint naming the value
+-- fails the same way, and so would any `insert` or `update` carrying it.
+--
+-- `supabase db push` applies each migration file in its own transaction. So
+-- splitting the value away from everything that reads it is not a stylistic
+-- choice: it is the only arrangement in which the next file can be written at
+-- all. The alternative -- comparing `relationship_status::text = 'never_married'`
+-- everywhere to dodge the coercion -- would put a text cast in the one
+-- predicate that decides who meets whom, which is worse in every way that
+-- matters.
+--
+-- ---------------------------------------------------------------------------
+-- ❗ THE TWO FILES ARE ONE CHANGE AND MUST BE APPLIED TOGETHER
+-- ---------------------------------------------------------------------------
+--
+-- Applied alone, this file leaves the type able to hold a value that no rule
+-- knows about. Nothing can write it -- `20261206100200` is where the trigger
+-- that refuses it lives -- so a database with only this file applied is a
+-- database where `never_married` exists and is unreachable. That is a safe
+-- state to be in for the length of one `db push`, and it is not a safe state to
+-- deploy on purpose. `docs/23-expanded-eligibility.md` says so where the
+-- activation sequence is written down.
+--
+-- ---------------------------------------------------------------------------
+-- A NEW VALUE, WHICH IS THE DANGEROUS KIND
+-- ---------------------------------------------------------------------------
+--
+-- `20261205100100_discovery_reach.sql` and `20261204100100_photograph_visibility.sql`
+-- both created a new TYPE and said, correctly, that a new type is safe because
+-- no installed build reads it. This is the other case, and the one that memo
+-- warned about.
+--
+-- Both clients compile a CLOSED map from this enum to a translation key:
+--
+--     relationshipLabelKeys: Record<RelationshipStatus, TranslationKey> =
+--       { divorced: "...", separated: "...", widowed: "..." }
+--
+-- An unknown value is truthy, the lookup yields `undefined`, and
+-- `packages/i18n`'s `lookup` opens with `key.split(".")` -- so `t(undefined)`
+-- throws a TypeError while a card is rendering. Every installed Android build
+-- is affected, 0.1.7 included. There is no version header anywhere, no table
+-- recording an app version, and 0.1.4 has no update check at all, so there is
+-- no way to measure adoption of a fixed client or to refuse an old one.
+--
+-- Hence the three safeguards in `20261206100200`, each doing a different job:
+--
+--   1. `expanded_eligibility_enabled` in `ops_config` is **false**, so no
+--      profile can hold this value at all until somebody turns it on.
+--   2. `discovery_candidates` withholds a never-married profile from any client
+--      that has not declared it can render one, so the deck an old build is
+--      handed is the deck it would have been handed yesterday.
+--   3. every other card producer passes the status through
+--      `presentable_relationship_status`, which returns NULL for a client that
+--      cannot render it -- and NULL is the one value both clients already
+--      handle, on every screen, because a member who has not answered yet has
+--      always been possible.
+--
+-- What none of that closes is a member's own profile screen: the apps read
+-- their own row straight from `profiles`, not through a card producer, so a
+-- member who chooses `never_married` elsewhere and then opens a pre-0.1.8
+-- build would crash on the one screen that shows it back to them. Stated here
+-- rather than discovered: it is why the Android release is a prerequisite of
+-- activation and not a follow-up to it.
+
+alter type public.relationship_status add value if not exists 'never_married';
+
+-- Deliberately NOT re-commented here. `comment on type` would be a second
+-- statement in this transaction, which is allowed -- it does not use the value
+-- -- but the sentence worth having belongs beside the rules, so it is in
+-- `20261206100200` where they are.

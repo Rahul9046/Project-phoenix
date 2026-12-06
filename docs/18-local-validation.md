@@ -31,6 +31,8 @@ Three things, none of which any other check can do.
 | `npm run privacy:local:mutations` | That each of the seven controls behind that **fails when its rule is removed**, and which `security definer` marker is the load-bearing one |
 | `npm run reach:local` | That the stored discovery reach really decides the three tiers — and that widening it **recycles nobody**, relaxes no other rule, and leaves an explicitly chosen city filter in charge |
 | `npm run reach:local:mutations` | That each of those **fails when its rule is removed** — a pass no longer counting as a decision, the reach ignored, the counts filtered by the line they describe, demonstration isolation dropped from the clause that moved |
+| `npm run eligibility:local` | That expanded relationship eligibility does what it reads — including that the existing population's decks are byte-identical before, during and after, that two never-married members are never introduced, that a client which has not declared it can render the new status is never shown one, and that withdrawing the preference does **not** take away a conversation |
+| `npm run eligibility:local:mutations` | That each of those **fails when its rule is removed** — rule 5 inverted, the preference defaulting to yes, the client-capability term dropped, the connection override removed, the write guard waved through, the photograph clause dropped, the acknowledgement constraint dropped |
 | `npm run security:invariants` | Structure only — reads the migrations, executes nothing |
 
 The last one needs nothing at all and is the weakest. A policy that reads

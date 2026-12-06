@@ -72,6 +72,19 @@ export const termsOfService: LegalDocument = {
           kind: "paragraph",
           text: "Eraya is a relationship and community platform for divorced, separated and widowed adults in India. It is a place to meet people.",
         },
+        /*
+         * The eligibility expansion, in the one place a reader looks for
+         * eligibility.
+         *
+         * It says what the rule actually is, including the part that limits
+         * Eraya rather than the member: two never-married members are never
+         * introduced, and nobody is opted in. A terms page that described only
+         * the widening would be accurate and still misleading.
+         */
+        {
+          kind: "paragraph",
+          text: "Eraya also admits adults who have never been married, provided they confirm when they join that they are here to meet someone who is divorced, separated or widowed. Two members who have never been married are never introduced to each other. Members who are divorced, separated or widowed are introduced to never-married members only if they have chosen to be; nobody is included in this by default, and the choice can be changed at any time.",
+        },
         {
           kind: "paragraph",
           text: "Eraya is not a matrimonial agency, a marriage bureau, or a matchmaking service. We do not vet people for suitability, and we do not arrange anything on your behalf.",

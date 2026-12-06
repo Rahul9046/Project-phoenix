@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSession } from "@/features/auth/SessionProvider";
 import { routes } from "@/features/auth/routing";
 import { deleteAccount } from "@/features/account/delete";
+import { OpennessControl } from "@/features/eligibility/OpennessControl";
 import { colors, iconSize, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Screen } from "@/ui/Screen";
@@ -77,6 +78,20 @@ export default function Settings() {
           }
         />
       </Card>
+
+      {/*
+        Who this member is introduced to, which is a preference and so belongs
+        here rather than on the privacy screen.
+
+        The distinction is the same one the website draws: privacy is about what
+        Eraya shows of YOU, and this is about who Eraya shows TO you. The
+        photograph control lives on `you/privacy` for the other half of it.
+
+        Renders nothing at all unless the expansion is switched on and the
+        question applies to this member -- `OpennessControl` decides, and lists
+        the four reasons it can decide no.
+      */}
+      <OpennessControl />
 
       <Text variant="eyebrow" tone="subtle" style={{ marginTop: space.section }}>
         Notifications

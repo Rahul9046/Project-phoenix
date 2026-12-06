@@ -52,8 +52,22 @@ export function stageAtLeast(stage: AuthStage, required: AuthStage): boolean {
 /**
  * The life chapters Eraya is built around. "Single" is intentionally absent —
  * this is not a general-purpose dating product.
+ *
+ * Taken from the generated database types rather than restated, for exactly the
+ * reason the note on `Gender` below gives. It was a hand-written union of three
+ * strings until `never_married` was added to the enum, at which point a
+ * restated type would have compiled perfectly while being wrong about the
+ * database — and the failure would have surfaced as a chapter chip that never
+ * rendered rather than as a type error.
+ *
+ * `never_married` is not "single". It is an adult who has never been married
+ * and who has confirmed they are here to meet somebody who is divorced,
+ * separated or widowed; two of them are never introduced to each other. The
+ * rule is `@eraya/eligibility`'s `chaptersMayMeet`, and the authority is
+ * `public.relationship_statuses_may_meet` in Postgres.
  */
-export type RelationshipStatus = "divorced" | "separated" | "widowed";
+export type RelationshipStatus =
+  Database["public"]["Enums"]["relationship_status"];
 
 /**
  * Taken from the generated database types rather than restated here.

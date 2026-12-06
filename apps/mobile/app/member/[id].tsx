@@ -6,7 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  relationshipLabelKeys,
+  relationshipLabelKeyFor,
   religionLabelKeys,
 } from "@/features/auth/types";
 import { ConnectionMoment } from "@/features/connections/ConnectionMoment";
@@ -60,6 +60,8 @@ export default function MemberProfile() {
   const [loading, setLoading] = useState(true);
   const [deciding, setDeciding] = useState<"interested" | "passed" | null>(null);
   const [connectionId, setConnectionId] = useState<string | null>(null);
+
+  const chapterKey = relationshipLabelKeyFor(member?.relationshipStatus);
   const [decided, setDecided] = useState(false);
 
   /*
@@ -266,10 +268,10 @@ export default function MemberProfile() {
 
         <Section title={t("memberView.detailsTitle")}>
           <View style={{ gap: space.lg }}>
-            {member.relationshipStatus ? (
+            {chapterKey ? (
               <Detail
                 label={t("account.labelRelationship")}
-                value={t(relationshipLabelKeys[member.relationshipStatus])}
+                value={t(chapterKey)}
               />
             ) : null}
 

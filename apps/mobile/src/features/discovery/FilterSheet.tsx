@@ -3,9 +3,11 @@ import { Pressable, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import {
+  establishedRelationshipOptions,
   relationshipOptions,
   religionFilterOptions,
 } from "@/features/auth/types";
+import { useExpandedEligibility } from "@/features/eligibility/data";
 import { useT } from "@/features/i18n/LocaleProvider";
 import {
   listLanguages,
@@ -57,6 +59,7 @@ export function FilterSheet({
    * copies props into state a render late.
    */
   const t = useT();
+  const expansionActive = useExpandedEligibility();
   const [draft, setDraft] = useState<DiscoveryFilters>(filters);
   const [languages, setLanguages] = useState<LanguageOption[]>([]);
   const [cityQuery, setCityQuery] = useState("");
@@ -127,6 +130,14 @@ export function FilterSheet({
     }));
   }
 
+  /*
+   * `=== true` because `useExpandedEligibility` answers null while the question
+   * is in flight, and null is not yes. A chip that appears a moment later is a
+   * chip that moves under somebody's thumb.
+   */
+  const chapterOptions =
+    expansionActive === true ? relationshipOptions : establishedRelationshipOptions;
+
   function toggleRelationship(value: DiscoveryFilters["relationshipStatuses"][number]) {
     setDraft((current) => ({
       ...current,
@@ -167,9 +178,24 @@ export function FilterSheet({
         />
       </FilterSection>
 
+      {/*
+        The chapter filter.
+
+        ❗ The fourth chip appears only while the expansion is on, and that is a
+        narrower statement than it looks: filtering TO never-married members is
+        only meaningful for a member who has opted into meeting them, and for
+        anybody else the filter would return an empty deck for a reason the
+        sheet could not explain. The openness setting is where that decision is
+        taken; this is only the filter.
+
+        It is still offered to a member who has not opted in, deliberately. The
+        chips here are a filter over an eligible population, not a statement
+        about eligibility, and special-casing one chip by reading a preference
+        would make this sheet the second place the rule lives.
+      */}
       <FilterSection title={t("account.labelRelationship")}>
         <ChipGroup>
-          {relationshipOptions.map((option) => (
+          {chapterOptions.map((option) => (
             <Chip
               key={option.value}
               label={t(option.labelKey)}

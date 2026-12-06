@@ -319,18 +319,57 @@ export async function saveReligion(religion: Religion): Promise<ActionResult> {
   return { ok: true };
 }
 
+/**
+ * The member's chapter, and -- when it is `never_married` -- the confirmation
+ * that has to come with it.
+ *
+ * ❗ ONE UPDATE, BOTH COLUMNS. `profiles_never_married_acknowledged` is a check
+ * constraint, so it is evaluated on the finished row: writing the status first
+ * and the timestamp second would fail on the first statement, and writing them
+ * in the other order would record a confirmation for a status that was never
+ * stored. Sending them together is the only sequence that works, which is the
+ * sequence the constraint was shaped to force.
+ *
+ * `acknowledged` is ignored for the other three chapters rather than rejected.
+ * A client that sends it for `divorced` is confused, not dangerous, and
+ * `expanded_eligibility_acknowledged_at` means "confirmed what Eraya is for",
+ * which a divorced member has not been asked to do.
+ *
+ * Nothing here checks whether the expansion is switched on. It deliberately
+ * does not: `profiles_guard_expanded_eligibility` refuses the write in Postgres,
+ * so the rule holds for a direct PATCH to the REST API as well as for this
+ * action, and duplicating it here would be a second implementation of a rule
+ * that is already enforced where it cannot be reached around.
+ */
 export async function saveRelationshipStatus(
   status: string,
+  acknowledged = false,
 ): Promise<ActionResult> {
   const userId = await requireUserId();
   if (!userId) return { ok: false, message: "Please sign in again." };
 
   const supabase = await createClient();
 
+  const neverMarried = status === "never_married";
+
   const { error } = await supabase
     .from("profiles")
     .update({
       relationship_status: status as RelationshipStatus,
+      ...(neverMarried
+        ? {
+            expanded_eligibility_acknowledged_at: acknowledged
+              ? new Date().toISOString()
+              : null,
+            /*
+             * Rule 5, written rather than merely enforced. Two never-married
+             * members are never introduced, so this member's own openness
+             * cannot mean anything -- and `profiles_never_married_not_open`
+             * refuses the row if it is left set from a previous answer.
+             */
+            open_to_never_married: false,
+          }
+        : {}),
       onboarding_stage: await advanceStage(userId, "onboarding_started"),
     })
     .eq("id", userId);

@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
-import { relationshipLabelKeys } from "@/features/auth/types";
+import { relationshipLabelKeyFor } from "@/features/auth/types";
 import { useT } from "@/features/i18n/LocaleProvider";
 import { ScreenTitle } from "@/ui/ScreenTitle";
 import { useActivity } from "@/features/activity/ActivityProvider";
@@ -177,6 +177,18 @@ function Group({
 }) {
   const t = useT();
 
+  /*
+   * Null when they have not answered, and null when this build does not
+   * recognise the chapter they gave. A conversation must never be withheld for
+   * the second reason -- the server keeps the row and sends the status as
+   * absent precisely so an existing conversation keeps working on a build that
+   * predates the value.
+   */
+  const relationshipLabel = (status: string | null) => {
+    const key = relationshipLabelKeyFor(status);
+    return key ? t(key) : null;
+  };
+
   return (
     <View style={{ marginTop: space.section }}>
       <SectionHeader title={title} lede={lede} />
@@ -220,11 +232,9 @@ function Group({
                 <PersonSummary
                   age={conversation.member.age}
                   city={conversation.member.city}
-                  relationship={
-                    conversation.member.relationshipStatus
-                      ? t(relationshipLabelKeys[conversation.member.relationshipStatus])
-                      : null
-                  }
+                  relationship={relationshipLabel(
+                    conversation.member.relationshipStatus,
+                  )}
                   style={{ marginTop: space.xxs }}
                 />
               </View>

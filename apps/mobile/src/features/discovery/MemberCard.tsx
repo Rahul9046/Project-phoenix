@@ -4,7 +4,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 
 import type { Member } from "@/features/members/types";
-import { relationshipLabelKeys } from "@/features/auth/types";
+import { relationshipLabelKeyFor } from "@/features/auth/types";
 import { useT } from "@/features/i18n/LocaleProvider";
 import { colors, iconSize, space } from "@/theme/tokens";
 import { TrustMarks } from "@/ui/Person";
@@ -50,9 +50,8 @@ export function MemberCard({
   const t = useT();
   const languages = member.languages.slice(0, 3);
   const moreLanguages = member.languages.length - languages.length;
-  const chapter = member.relationshipStatus
-    ? t(relationshipLabelKeys[member.relationshipStatus])
-    : null;
+  const chapterKey = relationshipLabelKeyFor(member.relationshipStatus);
+  const chapter = chapterKey ? t(chapterKey) : null;
 
   return (
     <Card

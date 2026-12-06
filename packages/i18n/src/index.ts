@@ -59,6 +59,31 @@ import {
  * why the lookup below can trust English as a floor.
  */
 function lookup(source: Translations, key: string): string | undefined {
+  /*
+   * ❗ A KEY THAT IS NOT A STRING IS A MISSING KEY, NOT AN EXCEPTION.
+   *
+   * This line is here because its absence crashed a screen rather than blanked
+   * one. Both clients index closed `Record<Enum, TranslationKey>` maps to turn
+   * a stored enum value into a label -- the relationship chapter, the religion.
+   * When Postgres gained a value the compiled map did not have, the lookup
+   * yielded `undefined`, `t(undefined)` reached here, and `key.split(".")`
+   * threw a TypeError while a discovery card was rendering.
+   *
+   * `createTranslatorFrom` already handles a key that is merely ABSENT from the
+   * dictionary: it warns outside production and renders an empty string. That
+   * path was never reached, because the key was undefined before any
+   * dictionary was consulted. So this is the same policy applied one step
+   * earlier, and it is deliberately not a thrown error: the failure mode it
+   * replaces is a blank chip, and the one it replaced was a white screen.
+   *
+   * It does NOT help a build that is already installed -- those bundles carry
+   * the old `lookup`. The server-side guards in
+   * `20261206100200_expanded_relationship_eligibility.sql` are what protect
+   * those. This stops the next enum addition from being a two-release change
+   * for the builds published from here on.
+   */
+  if (typeof key !== "string") return undefined;
+
   let node: unknown = source;
 
   for (const segment of key.split(".")) {

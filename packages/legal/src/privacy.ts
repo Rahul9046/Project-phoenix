@@ -24,7 +24,20 @@ export const privacyPolicy: LegalDocument = {
         },
         {
           kind: "paragraph",
-          text: "Eraya is a relationship and community platform for divorced, separated and widowed adults. It is strictly for people aged 18 and over.",
+          text: "Eraya is a relationship and community platform for divorced, separated and widowed adults. It also admits adults who have never been married and who confirm that they are here to meet someone who is divorced, separated or widowed. It is strictly for people aged 18 and over.",
+        },
+        /*
+         * Why this belongs in a PRIVACY policy and not only in the terms: the
+         * confirmation above is recorded against the account
+         * (`expanded_eligibility_acknowledged_at`), and so is the preference
+         * other members set (`open_to_never_married`). Both are personal data
+         * about a choice somebody made, so this document has to say they are
+         * kept and what they are used for. "What we collect" lists the fields;
+         * this names the purpose, which is the part a list cannot carry.
+         */
+        {
+          kind: "paragraph",
+          text: "If you tell us you have never been married, we record that you confirmed what Eraya is for, and when. If you tell us whether you are open to being introduced to members who have never been married, we record that answer. Both are used only to decide who you are introduced to, and neither is shown to anybody else as a separate fact about you.",
         },
       ],
     },

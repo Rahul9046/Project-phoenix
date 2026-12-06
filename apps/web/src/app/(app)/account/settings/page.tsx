@@ -1,6 +1,8 @@
 import { DeleteAccount } from "@/features/account/DeleteAccount";
 import { NotificationPreference } from "@/features/account/NotificationPreference";
 import { readDigestSettings } from "@/features/account/notifications";
+import { Openness } from "@/features/account/Openness";
+import { readOpenness } from "@/features/account/openness-preference";
 import { AppPage, DetailRow, Panel } from "@/features/app-shell/AppPage";
 import { authRoutes } from "@/features/auth/flow";
 import { loadAuthSession } from "@/features/auth/load-session";
@@ -11,11 +13,12 @@ import { Button } from "@/shared/ui/Button";
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const [session, t, locale, digest] = await Promise.all([
+  const [session, t, locale, digest, openness] = await Promise.all([
     loadAuthSession(),
     getT(),
     getLocale(),
     readDigestSettings(),
+    readOpenness(),
   ]);
 
   /*
@@ -77,6 +80,25 @@ export default async function SettingsPage() {
         {digest.available ? (
           <Panel title={t("account.notifications.title")}>
             <NotificationPreference current={digest.preference} />
+          </Panel>
+        ) : null}
+
+        {/*
+          Who a member is introduced to, which is the other kind of preference
+          on this page.
+
+          Here rather than on /account/privacy, which is the other candidate and
+          the wrong one: privacy is about what Eraya shows of YOU, and this is
+          about who Eraya shows TO you. The photograph control lives there for
+          the same distinction, in the other direction.
+
+          ❗ Absent entirely when `available` is false -- which covers four
+          different situations, all of which want the same answer. `readOpenness`
+          lists them.
+        */}
+        {openness.available ? (
+          <Panel title={t("eligibility.opennessTitle")}>
+            <Openness current={openness.open} />
           </Panel>
         ) : null}
 

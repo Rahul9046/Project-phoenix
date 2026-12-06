@@ -2,9 +2,16 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 
+import {
+  needsExpandedEligibilityAcknowledgement,
+  neverMarriedIsOffered,
+} from "@eraya/eligibility";
+
 import { useSession } from "@/features/auth/SessionProvider";
+import { useExpandedEligibility } from "@/features/eligibility/data";
 import { useT } from "@/features/i18n/LocaleProvider";
 import {
+  establishedRelationshipOptions,
   relationshipOptions,
   religionOptions,
   seekingOptions,
@@ -89,6 +96,16 @@ function EditForm({
   const [relationship, setRelationship] = useState(
     profile.relationshipStatus ?? null,
   );
+  /*
+   * Already acknowledged, or acknowledged again now.
+   *
+   * ❗ A member who is ALREADY `never_married` has acknowledged this -- the
+   * database would not hold the status otherwise -- so editing their city must
+   * not make them confirm it a second time. Somebody MOVING to the chapter on
+   * this screen has not, and must.
+   */
+  const alreadyNeverMarried = profile.relationshipStatus === "never_married";
+  const [acknowledged, setAcknowledged] = useState(alreadyNeverMarried);
   // Null for anybody who joined before the question existed. Left null until
   // they choose -- nothing here supplies a value they did not give.
   const [religion, setReligion] = useState(profile.religion ?? null);
@@ -102,6 +119,31 @@ function EditForm({
 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const expansionActive = useExpandedEligibility();
+
+  /*
+   * ❗ Every member who reaches this screen has finished onboarding, so the
+   * fourth chapter is offered ONLY to somebody already in it -- who must be
+   * able to see their own answer selected and to change away from it.
+   *
+   * Nobody can move INTO it from here. That is the backward-compatibility rule
+   * in `neverMarriedIsOffered`, and `profiles_guard_expanded_eligibility`
+   * refuses the write in Postgres regardless of what this screen offers: an
+   * Android build older than 0.1.8 reads its own row straight from `profiles`
+   * and throws on a chapter it has never heard of.
+   */
+  const chapterOptions = neverMarriedIsOffered(expansionActive === true, {
+    onboardingCompleted: true,
+    alreadyChosen: alreadyNeverMarried,
+  })
+    ? relationshipOptions
+    : establishedRelationshipOptions;
+
+  const needsAcknowledgement = needsExpandedEligibilityAcknowledgement(
+    relationship,
+    acknowledged ? new Date().toISOString() : null,
+  );
 
   useEffect(() => {
     let active = true;
@@ -122,6 +164,11 @@ function EditForm({
         : city.name;
 
   async function save() {
+    if (needsAcknowledgement) {
+      setError(t("onboarding.relationship.acknowledgeError"));
+      return;
+    }
+
     setPending(true);
     setError(null);
 
@@ -133,7 +180,7 @@ function EditForm({
       () => saveStory({ about, lookingFor }),
       () =>
         relationship
-          ? saveRelationship(relationship)
+          ? saveRelationship(relationship, acknowledged)
           : Promise.resolve({ ok: true as const }),
       /*
        * Including when it changes to "prefer not to say".
@@ -247,15 +294,49 @@ function EditForm({
         Your chapter
       </Text>
       <View style={{ gap: space.sm, marginTop: space.sm }}>
-        {relationshipOptions.map((option) => (
+        {chapterOptions.map((option) => (
           <SelectionCard
             key={option.value}
             label={t(option.labelKey)}
             selected={relationship === option.value}
-            onPress={() => setRelationship(option.value)}
+            onPress={() => {
+              setRelationship(option.value);
+              /*
+               * Moving to the fourth chapter asks for the confirmation again,
+               * unless they were already in it. Moving away from it leaves the
+               * tick alone, because `saveRelationship` ignores it for the other
+               * three.
+               */
+              setAcknowledged(
+                option.value === "never_married" ? alreadyNeverMarried : acknowledged,
+              );
+              if (error) setError(null);
+            }}
           />
         ))}
       </View>
+
+      {relationship === "never_married" && !alreadyNeverMarried ? (
+        <View style={{ marginTop: space.md, gap: space.sm }}>
+          <Text variant="labelSm">
+            {t("onboarding.relationship.acknowledgeTitle")}
+          </Text>
+          <Text variant="caption" tone="muted">
+            {t("onboarding.relationship.acknowledgeLede")}
+          </Text>
+          <Text variant="caption" tone="subtle">
+            {t("onboarding.relationship.acknowledgeDetail")}
+          </Text>
+          <SelectionCard
+            label={t("onboarding.relationship.acknowledgeConfirm")}
+            selected={acknowledged}
+            onPress={() => {
+              setAcknowledged((was) => !was);
+              if (error) setError(null);
+            }}
+          />
+        </View>
+      ) : null}
 
       <Text variant="label" style={{ marginTop: space.section }}>
         {t("account.labelReligion")}

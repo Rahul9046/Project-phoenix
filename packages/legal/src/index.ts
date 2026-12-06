@@ -33,10 +33,32 @@ export { privacyPolicy, termsOfService, communityGuidelines };
  * asks is "which wording was in front of them at the time". Bump it when the
  * substance changes -- not for a typo.
  */
-export const LEGAL_VERSION = "2026-11-30";
+export const LEGAL_VERSION = "2026-12-06";
 
 /** Shown on each document, and the date the current wording took effect. */
-export const LEGAL_EFFECTIVE_DATE = "30 November 2026";
+export const LEGAL_EFFECTIVE_DATE = "6 December 2026";
+
+/*
+ * ❗ BUMPING THIS ASKS NOBODY TO ACCEPT AGAIN, and it is worth being plain
+ * about that here rather than in a memo.
+ *
+ * `profiles.legal_version_accepted` is written once, at signup. There is no
+ * re-acceptance prompt anywhere in either client, so every member who joined
+ * before today keeps the version they accepted for ever, and the number above
+ * describes what a NEW member sees.
+ *
+ * That is the right answer for this particular amendment and would not be for
+ * every one. What changed is who Eraya admits and one new preference a member
+ * may set. No existing member's obligations changed, nothing they agreed to was
+ * withdrawn, and the eligibility expansion cannot reach them at all unless they
+ * choose it -- the preference defaults to "not asked", which is treated as no.
+ * So there is nothing here a member needs to agree to in order for their
+ * account to carry on exactly as it did.
+ *
+ * If a later amendment DOES change what members are agreeing to, bumping this
+ * is not enough and nobody should assume it is: a notice to members is a
+ * separate, manual act, and re-acceptance would have to be built.
+ */
 
 /**
  * Who operates Eraya.

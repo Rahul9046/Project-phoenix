@@ -170,8 +170,24 @@ function statementsStartingWith(text, keyword) {
 function fn(name) {
   let found = null;
   for (const { file, text } of sql) {
+    /*
+     * ❗ `\s*\(` is not decoration. Without it the name is a PREFIX match, and
+     * because this loop keeps the LAST match in file order, `fn("member_profile")`
+     * was returning `member_profile_visible` -- a different function, 653
+     * characters long, which does not read the photograph setting and never
+     * should.
+     *
+     * So "member_profile() honours the visibility setting" had been failing
+     * since `20261130100100` introduced that sibling, and the failure was
+     * entirely about this regex: the real `member_profile` has carried
+     * `photos_withheld(p.id)` since `20261204100100`. A gate reporting a
+     * failure for the wrong function is the same class of defect as a gate
+     * reporting a pass for nothing, and this repository has had both.
+     *
+     * Measured by printing what the match actually was, not reasoned about.
+     */
     const re = new RegExp(
-      `create (?:or replace )?function public\\.${name}[\\s\\S]*?\\n\\$\\$;`,
+      `create (?:or replace )?function public\\.${name}\\s*\\([\\s\\S]*?\\n\\$\\$;`,
       "g",
     );
     let m;
@@ -625,6 +641,121 @@ section("Nothing member-facing may call what the service role calls");
     );
     check(`${name} is revoked from public, not only from anon`, revoked);
   }
+}
+
+// ---------------------------------------------------------------------------
+section("A revoked plain-SQL function must not be inlinable");
+// ---------------------------------------------------------------------------
+//
+// ❗ MEASURED, NOT REASONED ABOUT, on 2026-12-06 against the local stack.
+//
+// A `language sql` function with no `security definer` and no `SET` clause is
+// INLINED: Postgres substitutes its body into the calling query at planning
+// time, and after that there is no function call left for an EXECUTE check to
+// attach to. PostgREST runs prepared statements on a pooled connection, so the
+// plan is built once -- under whichever role got there first -- and reused.
+//
+// The consequence, with `authenticated` holding no EXECUTE at all:
+//
+//   declaration                    cold, as a member   after 25 service calls
+//   immutable, no SET              403 42501           200
+//   stable, no SET                 403 42501           200
+//   immutable + set search_path    403 42501           403 42501
+//   stable + security definer      403 42501           403 42501
+//
+// So `revoke execute ... from public, anon, authenticated` -- this
+// repository's convention, and checked by name above -- is not a boundary at
+// all on such a function. Volatility is irrelevant; the `SET` clause is what
+// makes it un-inlinable.
+//
+// This has never actually been reachable here: the bypass needs the service
+// role to call that exact RPC on the pool, and nothing calls any of these as
+// an RPC. All four are pure functions of arguments the caller already holds, so
+// nothing would have leaked either. This invariant exists so the next pure
+// helper cannot be written with a boundary that reads like one and is not.
+//
+// Only functions whose revoke NAMES `authenticated` are checked. A function
+// deliberately granted to members -- `genders_are_compatible`,
+// `normalise_for_screening` -- is not a boundary and needs nothing.
+
+{
+  /*
+   * Read from the migrations rather than from a database, because this file
+   * executes nothing. The pattern is deliberately narrow: a `language sql`
+   * body, up to the `as $$`, with no `security definer` and no `set` on the
+   * way. Anything it cannot parse confidently is skipped rather than guessed
+   * at -- a false failure here would train somebody to ignore the suite.
+   */
+  const declarations = [];
+  for (const { file, text } of sql) {
+    const re =
+      /create (?:or replace )?function (public\.\w+)\s*\(([\s\S]*?)\)\s*returns ([\s\S]*?)\bas \$\$/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      declarations.push({ file, name: m[1], modifiers: m[3] });
+    }
+  }
+
+  const revokedFromAuthenticated = new Set();
+  for (const { text } of sql) {
+    const re = /revoke execute on function (public\.\w+)[\s\S]{0,400}?from[^;]*authenticated/g;
+    let m;
+    while ((m = re.exec(text)) !== null) revokedFromAuthenticated.add(m[1]);
+  }
+
+  /*
+   * ❗ A later `alter function ... set` pins a function that was declared
+   * without one, and production's state is the declaration PLUS every later
+   * alter. Reading only the declarations reported two functions as inlinable
+   * that `20261206100200` had already pinned -- a true statement about one
+   * migration and a false one about the database, which is the worse of the
+   * two mistakes a static check can make.
+   */
+  const pinnedByAlter = new Set();
+  for (const { text } of sql) {
+    const re = /alter function (public\.\w+)\s*\([^)]*\)[\s\S]{0,200}?set \w+ *=/g;
+    let m;
+    while ((m = re.exec(text)) !== null) pinnedByAlter.add(m[1]);
+  }
+
+  /*
+   * The LAST declaration wins, the way Postgres sees it. A function that was
+   * declared inlinable in an old migration and pinned in a later one is fine,
+   * and reporting the old text would be reporting history rather than state.
+   */
+  const latest = new Map();
+  for (const d of declarations) latest.set(`${d.name}`, d);
+
+  const soft = [];
+  for (const [name, d] of latest) {
+    if (!revokedFromAuthenticated.has(name)) continue;
+    const mods = d.modifiers.toLowerCase();
+    if (!/\blanguage sql\b/.test(mods)) continue;
+    if (/\bsecurity definer\b/.test(mods)) continue;
+    if (/\bset \w+ *=/.test(mods)) continue;
+    if (pinnedByAlter.has(name)) continue;
+    soft.push(`${name} (${d.file})`);
+  }
+
+  check(
+    "❗ every revoked language-sql function is un-inlinable (security definer or a SET clause)",
+    soft.length === 0,
+    soft.length
+      ? `inlinable, so the revoke does not hold on a warmed connection: ${soft.join(", ")}`
+      : "",
+  );
+
+  /*
+   * A must-pass control, because the parser above could match nothing and
+   * report a confident pass. `eraya-selective-migration-deploy` records a guard
+   * suite that printed seven greens while every parser was reading its own
+   * source; only a case that had to PASS exposed it.
+   */
+  check(
+    "...and the check actually found some functions to look at",
+    latest.size > 40 && revokedFromAuthenticated.size > 5,
+    `${latest.size} declarations, ${revokedFromAuthenticated.size} revoked from authenticated`,
+  );
 }
 
 // ---------------------------------------------------------------------------

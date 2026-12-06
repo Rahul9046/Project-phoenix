@@ -3,7 +3,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 
 import { PhotoOrMonogram } from "@/features/discovery/MemberCard";
-import { relationshipLabelKeys } from "@/features/auth/types";
+import { relationshipLabelKeyFor } from "@/features/auth/types";
 import { useT } from "@/features/i18n/LocaleProvider";
 import type { Member } from "@/features/members/types";
 import { colors, iconSize, radius, space } from "@/theme/tokens";
@@ -39,9 +39,14 @@ export function DeckCard({
   context?: string;
 }) {
   const t = useT();
-  const chapter = member.relationshipStatus
-    ? t(relationshipLabelKeys[member.relationshipStatus])
-    : null;
+  /*
+   * Null when they have not answered, and null when this build does not know
+   * the chapter they gave -- the card is identical either way, which is what
+   * `relationshipLabelKeyFor` is for. See the note on it: the closed map this
+   * replaced threw while rendering rather than rendering nothing.
+   */
+  const chapterKey = relationshipLabelKeyFor(member.relationshipStatus);
+  const chapter = chapterKey ? t(chapterKey) : null;
 
   return (
     <View

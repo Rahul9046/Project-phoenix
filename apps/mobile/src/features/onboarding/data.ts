@@ -133,10 +133,49 @@ export function saveCity(
   return patch({ city_id: null, other_city: city.name.trim() });
 }
 
+/**
+ * The member's chapter, and -- when it is `never_married` -- the confirmation
+ * that has to come with it.
+ *
+ * ❗ ONE WRITE, BOTH COLUMNS. `profiles_never_married_acknowledged` is a check
+ * constraint and is evaluated on the finished row, so writing the status first
+ * and the timestamp afterwards would fail on the first call. Sending them
+ * together is the only sequence that works, which is the sequence the
+ * constraint exists to force.
+ *
+ * `acknowledged` is ignored for the other three chapters rather than refused. A
+ * caller that passes it for `divorced` is confused, not dangerous, and the
+ * timestamp means "confirmed what Eraya is for" -- which a divorced member has
+ * not been asked to do.
+ *
+ * Nothing here checks whether the expansion is switched on.
+ * `profiles_guard_expanded_eligibility` refuses the write in Postgres, so the
+ * rule holds for a direct PATCH to the REST API as well as for this app, and a
+ * copy of it here would be a second implementation of a rule already enforced
+ * where it cannot be reached around. `describe` turns the refusal into a
+ * sentence.
+ */
 export function saveRelationship(
   relationshipStatus: RelationshipStatus,
+  acknowledged = false,
 ): Promise<SaveResult> {
-  return patch({ relationship_status: relationshipStatus });
+  if (relationshipStatus !== "never_married") {
+    return patch({ relationship_status: relationshipStatus });
+  }
+
+  return patch({
+    relationship_status: relationshipStatus,
+    expanded_eligibility_acknowledged_at: acknowledged
+      ? new Date().toISOString()
+      : null,
+    /*
+     * Rule 5, written rather than merely enforced. Two never-married members
+     * are never introduced, so this member's own openness cannot mean
+     * anything -- and `profiles_never_married_not_open` refuses the row if it
+     * is left set from an earlier answer.
+     */
+    open_to_never_married: false,
+  });
 }
 
 /**

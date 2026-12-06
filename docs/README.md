@@ -25,6 +25,7 @@ aspirations — where something is undecided it is listed in
 | [13-seo.md](13-seo.md) | Indexing, the SEO probe, and how a guide is written and published |
 | [16-ios.md](16-ios.md) | The iOS build: identity, permissions, why Premium is unbuyable there, and what TestFlight still needs |
 | [22-photograph-visibility.md](22-photograph-visibility.md) | Letting a member keep their photographs for mutual connections, where it is enforced, and the one hour it cannot close |
+| [23-expanded-eligibility.md](23-expanded-eligibility.md) | Admitting never-married adults who are here to meet somebody whose marriage ended, the four safeguards that keep an installed Android build from crashing on a new enum value, and the activation sequence |
 | [BUILD_REVIEW_WORKFLOW.md](BUILD_REVIEW_WORKFLOW.md) | Generating the review package for an outside reviewer |
 
 ## Status
