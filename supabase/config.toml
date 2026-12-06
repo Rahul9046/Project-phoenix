@@ -249,7 +249,7 @@ secret = "env(SUPABASE_AUTH_FACEBOOK_SECRET)"
 # So leave it false. Setting it true would restore the 402 and break
 # `npm run config:push` without changing anything about production.
 [storage]
-enabled = true
+enabled = false
 
 # ---------------------------------------------------------------------------
 # Edge functions
