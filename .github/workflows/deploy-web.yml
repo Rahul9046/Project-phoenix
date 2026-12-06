@@ -102,6 +102,28 @@ jobs:
           # become public along with the landing page.
           NEXT_PUBLIC_ALLOW_INDEXING: "true"
 
+          # Whether the public, signed-out site SAYS that never-married adults
+          # can join. Only the literal string "true" counts.
+          #
+          # ❗ THIS IS THE SECOND OF TWO SWITCHES AND MUST BE LAST.
+          # `ops_config.expanded_eligibility_enabled` decides behaviour and is a
+          # database read, so it changes with one UPDATE and no deploy. This one
+          # decides only the paragraph under the four "why Eraya" cards, and it
+          # is build-time because the pages carrying it are public and have to
+          # stay cheap -- this site has already been taken down once by
+          # Cloudflare's CPU limit, and a Supabase round trip to decide a
+          # paragraph is not a trade worth making.
+          #
+          # Turn the database switch on FIRST. That way round the website is
+          # briefly quieter than the product, which costs nothing. The other way
+          # round the site invites somebody to join and the chapter screen then
+          # does not offer them the answer they came for.
+          #
+          # Nothing else on the landing page depends on it: "For divorced,
+          # separated and widowed people" stays in the hero, the tagline and the
+          # metadata either way.
+          NEXT_PUBLIC_EXPANDED_ELIGIBILITY: "true"
+
           # The server-side Supabase credential. Present at build because a
           # route rendered during the build would otherwise fail on a missing
           # key; the deployed Worker reads it from `wrangler secret`, not from
