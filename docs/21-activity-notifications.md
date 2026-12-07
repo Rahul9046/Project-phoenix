@@ -877,11 +877,26 @@ writing **one column** and neither owns the meaning:
   unsubscribed from an email footer is never asked again by a prompt.
 - **Nothing is defaulted in and nothing is backfilled.** No existing preference
   is read, rewritten or inferred.
-- **The caps are untouched.** 5 a day per member, the suppression list, the
+- **The caps are untouched**, and verified against production on 2026-12-07:
+  `activity_digest_daily_cap` **30**, `activity_digest_member_daily_cap` **5**,
+  `activity_digest_default_optin` **false**. The suppression list, the
   `activity_digest_enabled` switch and the schedule are all server-side and this
-  milestone does not go near any of them. ❗ Adding the opt-in SURFACE is not
-  widening the pilot — but a real opted-in population is now possible for the
-  first time, so the cap should be revisited **consciously and separately**.
+  milestone contains no statement that writes any of them.
+
+  ❗ **5 is five PEOPLE a day, not five emails per person.** The pilot cap is a
+  count of member-digest recipients across the whole product per UTC day: the
+  worker reads `digest_sent_count_for_kind('activity_digest')`, which counts the
+  day's digest sends across everybody, and spends
+  `min(shared budget, member cap − digests already sent today)`. So the ceiling
+  is five members receiving one digest each. Read the other way round — as a
+  per-member allowance — it would suggest the pilot can reach the whole opted-in
+  population, which is the opposite of what it does. (A member cannot receive two
+  in a day regardless: `activity_digest_candidates` only returns somebody who has
+  unseen activity and no send claimed today.)
+
+  ❗ Adding the opt-in SURFACE is not widening the pilot — but a real opted-in
+  population is now possible for the first time, so the cap should be revisited
+  **consciously and separately**.
 
 `set_activity_digest` rather than an upsert, for the privilege reason recorded
 in `eraya-postgrest-upsert-needs-pk-update`: `.upsert()` makes PostgREST assign

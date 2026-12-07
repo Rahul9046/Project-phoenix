@@ -114,9 +114,42 @@ const MUTATIONS = [
     name: "the per-day deduplication is removed",
     why: "the recorder is called on every foreground, so without this the table fills with one row per app switch",
     file: "supabase/migrations/20261207100100_engagement_measurement.sql",
-    find: "       and e.occurred_at >= date_trunc('day', now())",
+    find:
+      "       and date_trunc('day', e.occurred_at, 'UTC') = date_trunc('day', now(), 'UTC')",
     replace: "       and e.occurred_at >= '1970-01-01'::timestamptz",
     expect: "deduplicates to one row per actor, per platform, per day",
+  },
+  {
+    /*
+     * ❗ The fast path is not the guarantee, and this is the mutation that
+     * says so. Removing `on conflict do nothing` leaves the `exists` check
+     * looking exactly as correct as before, and `npm run engagement:local` §3
+     * measured what it actually does: eight simultaneous calls wrote three
+     * rows, because the check and the insert are two statements at READ
+     * COMMITTED.
+     */
+    name: "the insert is left raceable again",
+    why: "the exists check is two statements, so concurrent calls both see no row and both insert -- measured at 3 rows from 8 calls, and `docs/24` defines a session as ONE row per member per platform per UTC day",
+    file: "supabase/migrations/20261207100100_engagement_measurement.sql",
+    find: "  on conflict do nothing;",
+    replace: "  ;",
+    expect: "the insert cannot duplicate under concurrency",
+  },
+  {
+    name: "the unique index loses NULLS NOT DISTINCT",
+    why: "the default makes every null unique to itself, so the null-platform bucket -- where an absent or unrecognised platform lands, and the one figure nothing else can reconstruct -- would grow a row per concurrent call while the three named platforms stayed correct",
+    file: "supabase/migrations/20261207100100_engagement_measurement.sql",
+    find: "  nulls not distinct\n",
+    replace: "",
+    expect: "NULLS NOT DISTINCT",
+  },
+  {
+    name: "the day boundary goes back to the connection's TimeZone",
+    why: "the two-argument date_trunc is only STABLE, so the index cannot use it -- a function and an index that disagree about which day it is deduplicate differently, and nothing would say so",
+    file: "supabase/migrations/20261207100100_engagement_measurement.sql",
+    find: "date_trunc('day', e.occurred_at, 'UTC') = date_trunc('day', now(), 'UTC')",
+    replace: "e.occurred_at >= date_trunc('day', now())",
+    expect: "names UTC explicitly",
   },
   {
     name: "the session recorder is given a route to report",

@@ -242,8 +242,31 @@ if (sessionFn) {
     "it deduplicates to one row per actor, per platform, per day",
     /event = 'session_opened'/.test(body) &&
       /platform is not distinct from/.test(body) &&
-      /occurred_at >= date_trunc\('day', now\(\)\)/.test(body),
-    "called on every foreground, so the bound has to be here",
+      /date_trunc\('day', e\.occurred_at, 'UTC'\) = date_trunc\('day', now\(\), 'UTC'\)/.test(
+        body,
+      ),
+    "called on every foreground, so the cheap bound has to be here",
+  );
+  check(
+    "the day boundary names UTC explicitly rather than inheriting the connection's TimeZone",
+    !/date_trunc\('day', (e\.)?occurred_at\)/.test(body) &&
+      !/date_trunc\('day', now\(\)\)/.test(body),
+    "the two-argument date_trunc is only STABLE, so the index cannot use it -- and a check " +
+      "and a constraint that disagree about which day it is would deduplicate differently",
+  );
+  /*
+   * ❗ The one that would have shipped a broken promise.
+   *
+   * `if exists (...) then return; end if; insert` is TWO statements. At READ
+   * COMMITTED two calls that arrive together both see no row and both insert,
+   * and `npm run engagement:local` §3 measured exactly that: eight simultaneous
+   * calls wrote three rows. The `exists` is a fast path; the unique index is
+   * the guarantee.
+   */
+  check(
+    "the insert cannot duplicate under concurrency",
+    /on conflict do nothing/.test(body),
+    "the exists check is raceable -- measured at 3 rows from 8 simultaneous calls",
   );
   check(
     "a null platform is its own bucket, so a client that sends nothing still counts",
@@ -273,6 +296,54 @@ if (sessionFn) {
     ),
   );
 }
+
+/*
+ * ---------------------------------------------------------------------------
+ * The unique index, which is what actually holds "at most once per day"
+ * ---------------------------------------------------------------------------
+ *
+ * `docs/24-engagement-measurement.md` defines a **session** as "one
+ * `session_opened` row: one member, one platform, one UTC day". A duplicate
+ * therefore does not merely add a row -- it inflates the single figure the
+ * event exists to produce, in the same direction the migration was written to
+ * correct.
+ *
+ * ❗ `nulls not distinct` is the half that is easy to lose. Under the DEFAULT
+ * `nulls distinct` every NULL is unique to itself, so the index would constrain
+ * the three named platforms and let the NULL bucket grow one row per concurrent
+ * call -- and the NULL bucket is where an absent or unrecognised platform
+ * lands, which is the one figure nothing else can reconstruct. Mutation-tested:
+ * recreating the index without it fails `engagement:local` §3's platform-less
+ * burst and nothing else.
+ */
+const sessionIndex =
+  /create unique index[^;]*product_events_one_session_per_day_idx[^;]*;/i.exec(
+    mine,
+  )?.[0] ?? "";
+
+check(
+  "a unique index backs the deduplication",
+  Boolean(sessionIndex),
+  "the function's exists check alone is raceable",
+);
+check(
+  "it is NULLS NOT DISTINCT, so the null-platform bucket is covered too",
+  /nulls not distinct/i.test(sessionIndex),
+  "the default makes every null unique to itself, leaving the one unreconstructable bucket open",
+);
+check(
+  "it keys on actor, the UTC day and the platform",
+  /\(\s*actor\s*,\s*date_trunc\('day',\s*occurred_at,\s*'UTC'\)\s*,\s*platform\s*\)/i.test(
+    sessionIndex,
+  ),
+  "the three-argument date_trunc is the IMMUTABLE one and the only indexable form",
+);
+check(
+  "it is partial on the event, so it costs the other fifteen names nothing",
+  /where\s+event\s*=\s*'session_opened'/i.test(sessionIndex) &&
+    /actor is not null/i.test(sessionIndex),
+  "the three trigger-written events are the only rows with a null actor",
+);
 
 // ---------------------------------------------------------------------------
 section("4. ❗ Builds already on people's phones still work");

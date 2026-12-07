@@ -53,16 +53,32 @@
 -- The ceiling on what this can cost
 -- ---------------------------------------------------------------------------
 --
--- 128 members x 3 platforms = 391 rows a day in the absolute worst case, and
+-- 128 members x 3 platforms = 384 rows a day in the absolute worst case, and
 -- in practice one row per active member per day: at the current 38-active-in-7
 -- -days rate, under 20 rows a day. The existing table holds 3060 rows in
--- fifteen months. The deduplication is in the function rather than in a unique
--- index, deliberately -- a unique index would make a duplicate an ERROR, and
--- `record_product_event` swallows errors, so the second open of the day would
--- be silently discarded either way. Done in the function it is a cheap
--- `exists` against an index that this migration also adds, and the row that
--- survives is the first one, which is the one that answers "did they come
--- back".
+-- fifteen months.
+--
+-- ❗ The deduplication is in BOTH the function and a unique index, and the
+-- first version of this migration had only the function. That was wrong, and
+-- `npm run engagement:local` §3 measured it: eight simultaneous calls wrote
+-- THREE rows.
+--
+-- The reasoning that left the index out was that a unique index would make a
+-- duplicate an ERROR, which `record_product_event` swallows, so the second open
+-- of the day would be discarded either way. The first half is avoidable -- `on
+-- conflict do nothing` is not an error -- and the second half assumed the
+-- function's own check could not be raced. It can: `if exists (...) then
+-- return; end if; insert` is two statements, and at READ COMMITTED two
+-- transactions that arrive together both see no row and both insert.
+--
+-- That is not a hypothetical arrival pattern. `docs/24-engagement-measurement
+-- .md` defines a **session** as "one `session_opened` row: one member, one
+-- platform, one UTC day", so a duplicate does not merely add a row -- it
+-- inflates the one figure this event exists to produce, in the same direction
+-- the migration was written to correct.
+--
+-- So: the `exists` stays as the cheap common-case fast path, and the unique
+-- index is what actually holds the promise.
 
 -- ---------------------------------------------------------------------------
 -- 1. The allowlist
@@ -122,6 +138,34 @@ create index if not exists product_events_actor_event_idx
   where actor is not null;
 
 -- ---------------------------------------------------------------------------
+-- 2b. The index that actually holds "at most once per day"
+-- ---------------------------------------------------------------------------
+--
+-- ❗ `nulls not distinct`, which is the whole reason this works.
+--
+-- `platform` is nullable and a NULL platform is a real bucket -- a client that
+-- sends nothing, or sends something unrecognised, records one row a day rather
+-- than none. Under the DEFAULT `nulls distinct`, every NULL is unique to
+-- itself, so this index would constrain the three named platforms and let the
+-- null bucket grow one row per call: the one bucket that cannot be reconstructed
+-- afterwards, unprotected, and nothing would have said so.
+--
+-- `date_trunc('day', occurred_at, 'UTC')` -- the THREE-argument form, because
+-- the two-argument one is only STABLE (its answer depends on the session's
+-- TimeZone) and cannot appear in an index. The three-argument form is
+-- IMMUTABLE, and naming UTC explicitly is what makes the index and the
+-- function's own predicate agree by construction rather than by both happening
+-- to run on a connection whose TimeZone is UTC.
+--
+-- Partial on the event, so it costs nothing for the other fifteen event names
+-- and nothing at all for the three trigger-written rows with a null actor.
+
+create unique index if not exists product_events_one_session_per_day_idx
+  on public.product_events (actor, date_trunc('day', occurred_at, 'UTC'), platform)
+  nulls not distinct
+  where event = 'session_opened' and actor is not null;
+
+-- ---------------------------------------------------------------------------
 -- 3. Recording it
 -- ---------------------------------------------------------------------------
 --
@@ -157,14 +201,25 @@ begin
   /*
    * One row per actor, per platform, per day.
    *
-   * The day boundary is the database's own `now()`, which is UTC on this
-   * project. It is deliberately NOT the member's local midnight: nothing here
-   * needs to agree with a calendar a member reads, and a boundary that moved
-   * with a timezone would make "distinct active days" -- the figure this event
-   * exists to produce -- depend on where somebody was standing.
+   * The day boundary is UTC, named explicitly rather than inherited from the
+   * connection's TimeZone. It is deliberately NOT the member's local midnight:
+   * nothing here needs to agree with a calendar a member reads, and a boundary
+   * that moved with a timezone would make "distinct active days" -- the figure
+   * this event exists to produce -- depend on where somebody was standing.
+   *
+   * ❗ Written the same way as `product_events_one_session_per_day_idx`, so the
+   * check and the constraint cannot disagree about which day it is. The index
+   * HAS to say UTC (the two-argument `date_trunc` is only STABLE and is not
+   * indexable), so this says UTC too.
    *
    * A NULL platform is its own bucket, via `is not distinct from`, so a client
    * that sends nothing still records one session a day rather than none.
+   *
+   * This `exists` is the fast path and NOT the guarantee. It is raceable --
+   * two statements, READ COMMITTED -- and eight simultaneous calls wrote three
+   * rows before the unique index existed. It is kept because it answers the
+   * common case (a member reopening the app all day) without touching the table
+   * at all.
    */
   if exists (
     select 1
@@ -172,17 +227,32 @@ begin
      where e.actor = me
        and e.event = 'session_opened'
        and e.platform is not distinct from narrowed
-       and e.occurred_at >= date_trunc('day', now())
+       and date_trunc('day', e.occurred_at, 'UTC') = date_trunc('day', now(), 'UTC')
   ) then
     return;
   end if;
 
+  /*
+   * ❗ `on conflict do nothing` is what makes the promise true.
+   *
+   * Bare, with no conflict target: the partial unique index is awkward to infer
+   * and there is nothing to be gained by naming it -- any unique violation on
+   * this row means somebody else recorded today's visit a microsecond ago,
+   * which is the outcome this function wants anyway.
+   *
+   * It is also NOT an error, which matters: the handler below swallows
+   * everything, so a plain `insert` racing the index would be discarded in
+   * silence and indistinguishable from a deduplication. This way the only
+   * things that reach the handler are the genuine faults.
+   */
   insert into public.product_events (event, actor, platform)
-  values ('session_opened', me, narrowed);
+  values ('session_opened', me, narrowed)
+  on conflict do nothing;
 exception
   when others then
-    -- A rejected event name, a constraint, a serialization failure, anything.
-    -- Swallowed on purpose: this is a measurement.
+    -- A rejected event name, a serialization failure, anything. Swallowed on
+    -- purpose: this is a measurement, and a home screen that failed because its
+    -- measurement failed would be a worse product than one with no measurement.
     return;
 end;
 $$;

@@ -31,6 +31,36 @@ mistaken for a member-shaped fact.
 
 ### What was added
 
+## What has been executed, and what has only been read
+
+`npm run engagement:invariants` reads the migrations and both clients and
+asserts the structure is right. It is not evidence that anything behaves that
+way, and it says so in its own header.
+
+`npm run engagement:local` is the one that executes it, against a disposable
+local stack built the way `docs/18-local-validation.md` describes. It found one
+defect that six static gates had passed over:
+
+> **The deduplication was raceable.** `record_session_open` checked with
+> `if exists (...) then return; end if;` and then inserted — two statements, so
+> at READ COMMITTED two calls arriving together both saw no row and both
+> inserted. Eight simultaneous calls wrote **three** rows. Fixed with a
+> `nulls not distinct` unique index on `(actor, UTC day, platform)` and
+> `on conflict do nothing`; the same burst now writes one. Both halves are
+> mutation-tested — dropping the index fails the burst, and recreating it
+> without `nulls not distinct` fails only the platform-less burst.
+
+❗ That mattered more than a stray row: a **session** is defined below as one
+row per member per platform per UTC day, so a duplicate inflates the single
+figure this event exists to produce.
+
+The web half was additionally driven in a real browser against the local stack:
+signing in wrote one `session_opened` row carrying `web` and no more across
+repeated navigation, the home prompts rendered with nothing preselected,
+closing the email prompt left `activity_digest` NULL rather than `false`,
+both dismissals survived a reload from Postgres, and skipping both story
+questions completed onboarding with both columns NULL.
+
 One event. `session_opened`, written by `record_session_open(p_platform)`:
 
 - at most **one row per member, per platform, per UTC day**

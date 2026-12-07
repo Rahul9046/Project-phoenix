@@ -529,8 +529,28 @@ export const en = {
        * members have nothing else -- they added a picture, nobody can see it,
        * and this screen said nothing about a review existing. Somebody has to
        * be able to tell "waiting" apart from "broken".
+       *
+       * ❗ NO TIMESCALE, in any language. This line first said the review
+       * "usually takes a day or two", which nothing can honour: moderation is
+       * one person reviewing by hand, there is no staffing commitment, and
+       * `moderation_reminder_enabled` is false. The 11 pending photographs in
+       * the paragraph above are themselves the evidence -- a queue that is not
+       * clearing in a day or two is the state that made this copy necessary in
+       * the first place. A member who is told "a day or two" and waits a week
+       * has been given a reason to think the product is broken, which is the
+       * exact confusion this string exists to prevent.
+       *
+       * ❗ And no promise to tell them when it is done, either. Nothing
+       * notifies a member about a photograph decision; the status is shown on
+       * the photographs screen, where they can go and look. The same rule the
+       * iOS line below keeps, for the same reason: a commitment Eraya has not
+       * made does not go in the copy, and a softer synonym is still the
+       * commitment.
+       *
+       * Both remaining claims are true with no timescale attached: a person
+       * looks, and the member's own view of their photograph never changes.
        */
-      reviewNote: "A person looks at every photograph before anybody else sees it. That usually takes a day or two, and yours is visible to you the whole time.",
+      reviewNote: "A person looks at every photograph before anybody else sees it. Yours is visible to you the whole time.",
       visibilityNote: "Later, from your account, you can choose whether everyone you are introduced to sees your photographs, or only people you have connected with.",
       adding: "Adding…",
       removeFailed: "That photo could not be removed. Please try again in a moment.",
