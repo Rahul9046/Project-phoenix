@@ -348,8 +348,9 @@ closed-testing period runs in parallel.** The two are independent: neither is
 waiting on the other. This is temporary, and the end state is the website
 pointing at a public Play listing instead.
 
-Current shipped build: **v0.1.8, versionCode 10**, published 2026-12-06 on the
-`android-v0.1.8` release. `apps/mobile/app.json` agrees with it at this release;
+Current shipped build: **v0.1.9, versionCode 11**, published 2026-12-07 on the
+`android-v0.1.9` release. It is the first build carrying the activity-email
+opt-in and the `session_opened` measurement. `apps/mobile/app.json` agrees with it at this release;
 when it runs ahead it is naming the next build rather than a released one, and
 the website shows the *published* version and says so.
 

@@ -24,8 +24,8 @@
     "by hand."
   ],
   "android": {
-    "version": "0.1.8",
-    "versionCode": 10,
+    "version": "0.1.9",
+    "versionCode": 11,
     "downloadUrl": "https://eraya.app/downloads/eraya.apk"
   }
 }
