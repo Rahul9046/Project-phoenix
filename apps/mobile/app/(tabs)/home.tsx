@@ -1,11 +1,18 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View, type ScrollView } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
-import { greetingKey } from "@eraya/i18n";
+import { COMPLETENESS_KEYS } from "@eraya/completeness";
+import { greetingKey, type TranslationKey } from "@eraya/i18n";
 
 import { HomeMark } from "@/brand/HomeMark";
+import { DigestOptInPrompt } from "@/features/account/DigestOptInPrompt";
+import {
+  dismissProfilePrompt,
+  readProfileCompletion,
+  type ProfileCompletion,
+} from "@/features/account/profile-completion";
 import { useSession } from "@/features/auth/SessionProvider";
 import { LanguageSwitcher } from "@/features/i18n/LanguageSwitcher";
 import { UpdateNotice } from "@/features/updates/UpdateNotice";
@@ -177,6 +184,24 @@ export default function Home() {
         reached, and nothing once dismissed. See UpdateNotice.
       */}
       <UpdateNotice />
+
+      {/*
+        May we email you when something happens?
+
+        Above the interest card deliberately, because it is the thing that would
+        have told them about the interest card. 28 of the 29 members with
+        somebody waiting for them cannot be emailed for one reason: nobody ever
+        asked, and this client had nowhere to ask.
+
+        It renders nothing at all unless this member has never answered and
+        never dismissed it -- on either client -- and nothing when the schema
+        cannot be reached. So for almost everybody, almost always, this line
+        adds no view to the tree. See DigestOptInPrompt.
+
+        A card in the scroll, never an overlay. Ignoring it is a supported
+        outcome.
+      */}
+      <DigestOptInPrompt />
 
       {/*
         Interest received: a real number, and nothing to tap.
@@ -408,17 +433,72 @@ export default function Home() {
 /**
  * A single nudge, shown only when there is something genuinely worth adding.
  *
- * Not a completeness percentage. A progress ring on a person's profile turns
- * "tell us about yourself" into a chore with a score, and the number is never
- * quite 100 because there is always one more field -- which is the point of the
- * pattern, and the reason it is not used here.
+ * ---------------------------------------------------------------------------
+ * It used to be shown to everybody, always
+ * ---------------------------------------------------------------------------
+ * There was no completeness check at all: the card rendered for any member with
+ * a profile, so somebody who had written about themselves, said what they were
+ * hoping for and added a photograph was still asked to "say a little more about
+ * yourself" -- and the only way to stop it was to tap Later again every time
+ * the tab regained focus, because the dismissal lived in component state.
+ *
+ * Both halves are fixed here. What is outstanding comes from
+ * `@eraya/completeness`, the same calculation the website's prompt uses, and
+ * the dismissal is a column on the profile -- so closing it here closes it on
+ * the website too.
+ *
+ * ---------------------------------------------------------------------------
+ * Still not a completeness percentage
+ * ---------------------------------------------------------------------------
+ * No ring, no "2 of 3", no meter. A score on a person's profile turns "tell us
+ * about yourself" into a chore with a mark out of ten, and the number is never
+ * quite full because there is always one more field -- which is the point of
+ * that pattern everywhere it is used, and the reason it is not used here. The
+ * card names what is open, in a sentence, and says that none of it is required.
+ *
+ * ❗ It renders nothing when the only outstanding item is a photograph waiting
+ * to be reviewed. 9 members in production have uploaded a photograph nobody can
+ * see yet; asking them for a photograph would be the product losing track of
+ * what it was given. They get the one reassurance line and no ask.
  */
 function ProfilePrompt() {
-  const { profile } = useSession();
   const t = useT();
+  const [state, setState] = useState<ProfileCompletion | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
-  if (dismissed || !profile) return null;
+  /*
+   * Read once per mount rather than on every focus.
+   *
+   * The card is about words and a photograph, neither of which changes while
+   * somebody is looking at this screen -- and re-reading on focus would make it
+   * reappear for a moment after a member edited their profile and came back,
+   * before the new read landed.
+   */
+  useEffect(() => {
+    let alive = true;
+    void readProfileCompletion().then((next) => {
+      if (alive) setState(next);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  async function putAway() {
+    // Gone either way. A dismissal that failed to persist is simply asked again
+    // next time, which is the harmless direction.
+    setDismissed(true);
+    await dismissProfilePrompt();
+  }
+
+  if (dismissed || state === null || state.promptDismissed) return null;
+
+  const waitingOnPhoto = state.awaiting.includes("photo");
+  if (state.missing.length === 0 && !waitingOnPhoto) return null;
+
+  const labels = state.missing.map((item) =>
+    t(COMPLETENESS_KEYS[item].label as TranslationKey),
+  );
 
   return (
     <Card tone="sand" style={{ marginTop: space.section }}>
@@ -429,10 +509,31 @@ function ProfilePrompt() {
           color={colors.inkMuted}
         />
         <View style={{ flex: 1 }}>
-          <Text variant="label">{t("home.promptTitle")}</Text>
-          <Text variant="bodySm" tone="muted" style={{ marginTop: space.xs }}>
-            {t("home.promptBody")}
+          <Text variant="label">{t("home.completionTitle")}</Text>
+
+          {labels.length > 0 ? (
+            <Text variant="bodySm" tone="muted" style={{ marginTop: space.xs }}>
+              {labels.length === 1
+                ? t("completeness.oneLeft", { item: labels[0] as string })
+                : /*
+                   * The separator is punctuation, not a translated string: a key
+                   * whose value is ", " reads as empty to every tool that trims
+                   * before checking, `npm run i18n:check` included.
+                   */
+                  t("completeness.fewLeft", { items: labels.join(", ") })}
+            </Text>
+          ) : null}
+
+          {waitingOnPhoto ? (
+            <Text variant="bodySm" tone="subtle" style={{ marginTop: space.xs }}>
+              {t("completeness.photoWaiting")}
+            </Text>
+          ) : null}
+
+          <Text variant="caption" tone="subtle" style={{ marginTop: space.xs }}>
+            {t("home.completionBody")}
           </Text>
+
           <View
             style={{
               flexDirection: "row",
@@ -441,14 +542,16 @@ function ProfilePrompt() {
               alignItems: "center",
             }}
           >
-            <TextButton
-              label={t("home.promptCta")}
-              onPress={() => router.push("/you/edit")}
-            />
+            {labels.length > 0 ? (
+              <TextButton
+                label={t("home.promptCta")}
+                onPress={() => router.push("/you/edit")}
+              />
+            ) : null}
             <TextButton
               label={t("home.promptLater")}
               tone="muted"
-              onPress={() => setDismissed(true)}
+              onPress={() => void putAway()}
             />
           </View>
         </View>

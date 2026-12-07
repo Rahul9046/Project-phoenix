@@ -18,6 +18,36 @@
  * "Eraya" is a name and stays "Eraya" in every language.
  */
 export const en = {
+  /*
+   * What is left to add to a profile, in words.
+   *
+   * `@eraya/completeness` decides what is outstanding and names these keys, so
+   * the website and the app cannot describe the same gap differently -- they
+   * used to, because each one had its own list and its own English.
+   *
+   * ❗ Nothing here is a reproach. 8 of 102 onboarded members have written
+   * anything about themselves, which is a fact about a product that made those
+   * fields optional and then never put them in front of anybody. The labels are
+   * lowercase because they are read inside a sentence, and the photograph line
+   * never implies that a profile without one is unfinished -- it is not.
+   */
+  completeness: {
+    about: {
+      label: "a few lines about you",
+      prompt: "What your days look like, and what you are like to be around.",
+    },
+    lookingFor: {
+      label: "what you are hoping for",
+      prompt: "Not a checklist. Just what you would like this to feel like.",
+    },
+    photo: {
+      label: "a photograph",
+      prompt: "A face makes a profile a person, and it never leaves Eraya.",
+    },
+    oneLeft: "One thing you could add: {item}.",
+    fewLeft: "A few things you could add: {items}.",
+    photoWaiting: "Your photograph is with us to be looked at. Nothing more is needed from you.",
+  },
   common: {
     legalEffectiveFrom: "In effect from {date}",
     legalEnglishOnly: "This document is published in English, and the English version is the one that applies. Translations will follow once they have been properly reviewed.",
@@ -226,6 +256,26 @@ export const en = {
       sentRetry: "Use a different email address",
       linkNote: "The same email has a button you can tap instead. On some phones the browser will not hand the link back to the app, which is why the code is here — it always works.",
       codePlaceholder: "000000",
+
+      /*
+       * A guess at a mistyped address, and never a correction.
+       *
+       * 6 of the 10 addresses that were never confirmed HARD-BOUNCED: the
+       * mailbox does not exist. Nothing in the product noticed, because the only
+       * check was for an `@` and a dot, and `someone@gmial.com` passes that.
+       * `@eraya/email-hints` notices the spelling; these words put it to the
+       * member and then wait for an answer.
+       *
+       * ❗ Both buttons are real ones. Somebody does own `rahul@gmil.com`,
+       * and a product that silently redirected their sign-in code to Gmail
+       * would have locked them out of their own account and told them nothing.
+       */
+      typoTitle: "Did you mean {suggestion}?",
+      typoBody: "Nothing has been sent yet. We are only going by the spelling, so if what you typed is right, say so and we will use it.",
+      typoAccept: "Yes, use {suggestion}",
+      typoKeep: "No, use what I typed",
+      sentSpamHint: "If it has not arrived in a minute, look in Spam or Promotions.",
+      sentWrongAddress: "Typed the wrong address? Use a different one below. Nothing is lost.",
     },
     /*
      * Worded for a check that does not happen yet. No SMS provider is
@@ -290,6 +340,7 @@ export const en = {
       apple: "Continue with Apple",
       facebook: "Continue with Facebook",
       connecting: "Connecting…",
+      googleHint: "Most members use Google. One tap, and no code to wait for.",
     },
     legal: {
       prefix: "By continuing you agree to our",
@@ -470,9 +521,49 @@ export const en = {
       skipCta: "Not just now",
       /* Said plainly, because a limit discovered by being refused is a bad limit. */
       limitNote: "Up to three for now. You can add more from your account later.",
+
+      /*
+       * What happens after a photograph is chosen, said before it is chosen.
+       *
+       * 11 of the 54 member photographs in production are `pending` and 9
+       * members have nothing else -- they added a picture, nobody can see it,
+       * and this screen said nothing about a review existing. Somebody has to
+       * be able to tell "waiting" apart from "broken".
+       */
+      reviewNote: "A person looks at every photograph before anybody else sees it. That usually takes a day or two, and yours is visible to you the whole time.",
+      visibilityNote: "Later, from your account, you can choose whether everyone you are introduced to sees your photographs, or only people you have connected with.",
       adding: "Adding…",
       removeFailed: "That photo could not be removed. Please try again in a moment.",
       privacyNote: "Photos are only shown inside Eraya, to members you are introduced to. Location information is removed from every picture before it leaves your phone.",
+    },
+    /*
+     * The two optional questions, finally asked.
+     *
+     * 8 of 102 onboarded members have written anything about themselves and 7
+     * have said what they are hoping for, while every question onboarding
+     * insists on sits at 100%. Those fields were not refused -- they were never
+     * offered. The only way to reach them was an edit screen on one of the two
+     * clients, and the website had no way to write them at all.
+     *
+     * ❗ Skippable in one tap, and the step is never required. A profile
+     * with neither of these is complete, exactly as a profile with no
+     * photograph is complete, and `nextRoute` must never be taught otherwise.
+     */
+    story: {
+      title: "In your own words.",
+      lede: "Two optional questions. Skip either or both — they are yours to add whenever you like.",
+      aboutLabel: "A few lines about you",
+      aboutHint: "What you do, what your days look like, what you are like to be around.",
+      aboutPlaceholder: "I teach, I walk most evenings, and I am slowly learning to cook.",
+      lookingForLabel: "What you are hoping for",
+      lookingForHint: "Nobody is matched on this. It is read by people, not by an algorithm.",
+      lookingForPlaceholder: "Someone unhurried, who likes talking in the evening.",
+      ideasTitle: "If it helps, any one of these is plenty:",
+      idea1: "What a good Sunday looks like for you.",
+      idea2: "Something you have started doing again.",
+      idea3: "What you would want somebody to know before meeting you.",
+      skipCta: "Skip for now",
+      saveFailed: "That did not save. Nothing has changed, and you can carry on.",
     },
     complete: {
       /*
@@ -531,6 +622,8 @@ export const en = {
     promptBody: "A few lines in your own words is the difference between a profile and a person. It takes a minute, and you can change it whenever you like.",
     promptCta: "Add it now",
     promptLater: "Later",
+    completionTitle: "Your profile, whenever you are ready",
+    completionBody: "None of it is required, and nothing is kept from you until you do it.",
   },
 
   discovery: {
@@ -727,6 +820,7 @@ export const en = {
       lede: "One email a day at most, when somebody is interested in you or a message is waiting.",
       note: "We never say who, in an email. No names, no photographs, and never anything anybody wrote to you.",
       toggleLabel: "Send me these emails",
+      rowHint: "Whether Eraya may email you when something happens.",
       on: "On",
       off: "Off",
       saved: "Saved.",
@@ -736,6 +830,10 @@ export const en = {
     lede: "Everything Eraya knows about you, and everything you control.",
     profileTitle: "Profile",
     profileLede: "What other members see.",
+    storyTitle: "In your own words",
+    storyLede: "Optional, and the part people actually read.",
+    storySaved: "Saved.",
+    storyFailed: "That did not save. Nothing has changed.",
     contactTitle: "Sign-in and contact",
     membershipTitle: "Membership",
     settingsTitle: "Settings",
@@ -750,6 +848,7 @@ export const en = {
     navBlocked: "Blocked people",
     navHelp: "Safety and help",
     navGroupAccount: "Account",
+    navNotifications: "Email about activity",
 
     /*
      * The app's language, which is not the same thing as the languages a member
@@ -1665,7 +1764,7 @@ export const en = {
       notBuiltTitle: "Not built yet",
       notBuiltBody: "Eraya does not send push notifications at all, so there is nothing here to turn off. We would rather show you this than a switch that does nothing.",
       stillBuildingTitle: "Still being built",
-      stillBuildingBody: "Choosing who can see your photos, and browsing without appearing in anyone’s viewers, are both designed and not yet built. We will say so here rather than implying they already work.",
+      stillBuildingBody: "Browsing without appearing in anyone’s viewers is designed and not yet built. We will say so here rather than implying it already works.",
   },
 };
 

@@ -12,6 +12,7 @@ import {
   type DiscoveryReach,
 } from "@eraya/discovery";
 
+import { recordProductEvent } from "@/features/membership/analytics";
 import { supabase } from "@/lib/supabase/client";
 import type {
   Conversation,
@@ -161,8 +162,16 @@ export async function getIntroductions(
    * `discover_members` is STABLE and cannot write, hence the separate call.
    * Never awaited, and a failure is silent: a funnel measurement must not delay
    * the deck or surface itself to the member.
+   *
+   * ❗ `recordProductEvent` rather than `record_discovery_view()`, so the row
+   * carries a platform. The zero-argument function still exists and is still
+   * granted, because APKs already on people's phones call it -- giving it a
+   * parameter with a default would have made that call ambiguous and broken
+   * discovery on every installed build. It records the same event name, so
+   * nothing about the count changes; only the column that was null 3034 times
+   * out of 3060.
    */
-  void supabase.rpc("record_discovery_view").then(undefined, () => {});
+  recordProductEvent("discovery_viewed");
 
   if (error || !data) return { members: [], failed: true };
   return { members: (data as RawCard[]).map(toMember), failed: false };

@@ -41,7 +41,7 @@
     "positioning:probe": "node scripts/positioning-probe.mjs",
     "ios:probe": "node scripts/ios-probe.mjs",
     "ios:probe:fast": "node scripts/ios-probe.mjs --fast",
-    "test": "node --no-warnings --test \"apps/web/src/**/*.test.ts\" \"apps/mobile/src/**/*.test.ts\" \"supabase/functions/**/*.test.ts\"",
+    "test": "node --no-warnings --test \"apps/web/src/**/*.test.ts\" \"apps/mobile/src/**/*.test.ts\" \"packages/*/src/**/*.test.ts\" \"supabase/functions/**/*.test.ts\"",
     "framing:probe": "node --no-warnings scripts/framing-probe.mjs",
     "phone:probe": "node scripts/phone-limits-probe.mjs",
     "age:check": "node --no-warnings scripts/age-eligibility-check.mjs",
@@ -65,6 +65,8 @@
     "demonstration:local:mutations": "node scripts/demonstration-mutation-check.mjs",
     "conversion:local": "node --no-warnings scripts/conversion-safeguards-check.mjs",
     "digest:invariants": "node scripts/digest-invariants.mjs",
+    "engagement:invariants": "node scripts/engagement-invariants.mjs",
+    "engagement:invariants:mutations": "node --no-warnings scripts/engagement-mutation-check.mjs",
     "digest:local": "node scripts/local-digest.mjs",
     "digest:serve": "node scripts/digest-function-probe.mjs"
   }

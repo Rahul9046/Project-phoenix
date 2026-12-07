@@ -32,8 +32,18 @@ export default async function MemberPage({
    *
    * The event records that a profile was viewed, never which one -- there is no
    * parameter for a member id, so who looked at whom cannot be reconstructed.
+   *
+   * ❗ `record_product_event` with a platform rather than the zero-argument
+   * `record_profile_view()`, for the reason given in `getIntroductions`: the
+   * old function cannot gain a parameter without breaking the installed APKs
+   * that call it, and the platform column was null on 3034 of 3060 rows.
    */
-  void (await createClient()).rpc("record_profile_view").then(undefined, () => {});
+  void (await createClient())
+    .rpc("record_product_event", {
+      event_name: "profile_viewed",
+      platform: "web",
+    })
+    .then(undefined, () => {});
 
   return (
     <div className="mx-auto w-full max-w-2xl px-5 py-10 sm:px-8 sm:py-14 lg:px-12">

@@ -1,0 +1,14 @@
+{
+  "name": "@eraya/email-hints",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Noticing a mistyped email address, without ever correcting one.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

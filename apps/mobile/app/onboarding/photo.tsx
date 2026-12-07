@@ -247,6 +247,27 @@ export default function PhotoStep() {
         {t("onboarding.photo.privacyNote")}
       </Text>
 
+      {/*
+        What happens after a photograph is chosen, said before it is chosen.
+
+        11 of the 54 member photographs in production are `pending` and 9
+        members have nothing else -- they added a picture, nobody can see it,
+        and this screen said nothing about a review existing. The photos screen
+        shows the per-photograph status afterwards; this is the answer in
+        advance, which is when somebody is deciding whether to add one at all.
+
+        And the visibility choice, named rather than sprung on them later: a
+        member who would only show their face to a connection should learn the
+        option exists while they are weighing the upload, not discover it on the
+        privacy screen a week afterwards.
+      */}
+      <Text variant="bodySm" tone="subtle" style={{ marginTop: space.lg }}>
+        {t("onboarding.photo.reviewNote")}
+      </Text>
+      <Text variant="bodySm" tone="subtle" style={{ marginTop: space.lg }}>
+        {t("onboarding.photo.visibilityNote")}
+      </Text>
+
       {framing ? (
         <PhotoFramer
           /*

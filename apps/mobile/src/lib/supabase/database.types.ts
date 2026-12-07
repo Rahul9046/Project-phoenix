@@ -587,6 +587,76 @@ export type Database = {
           },
         ]
       }
+      notification_deliveries: {
+        Row: {
+          attempts: number
+          claimed_at: string
+          completed_at: string | null
+          digest_date: string
+          failure_reason: string | null
+          id: number
+          interests_notified: number | null
+          kind: string
+          matches_notified: number | null
+          profile_id: string
+          provider_message_id: string | null
+          status: string
+          unread_notified: number | null
+        }
+        Insert: {
+          attempts?: number
+          claimed_at?: string
+          completed_at?: string | null
+          digest_date: string
+          failure_reason?: string | null
+          id?: never
+          interests_notified?: number | null
+          kind: string
+          matches_notified?: number | null
+          profile_id: string
+          provider_message_id?: string | null
+          status?: string
+          unread_notified?: number | null
+        }
+        Update: {
+          attempts?: number
+          claimed_at?: string
+          completed_at?: string | null
+          digest_date?: string
+          failure_reason?: string | null
+          id?: never
+          interests_notified?: number | null
+          kind?: string
+          matches_notified?: number | null
+          profile_id?: string
+          provider_message_id?: string | null
+          status?: string
+          unread_notified?: number | null
+        }
+        Relationships: []
+      }
+      notification_settings: {
+        Row: {
+          activity_digest: boolean | null
+          digest_prompt_dismissed_at: string | null
+          moderation_reminder: boolean | null
+          profile_id: string
+          updated_at: string
+        }
+        Insert: {
+          activity_digest?: boolean | null
+          digest_prompt_dismissed_at?: string | null
+          profile_id: string
+          updated_at?: string
+        }
+        Update: {
+          activity_digest?: boolean | null
+          digest_prompt_dismissed_at?: string | null
+          profile_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       ops_config: {
         Row: {
           key: string
@@ -937,6 +1007,7 @@ export type Database = {
           phone_number: string | null
           phone_verified_at: string | null
           phone_verified_via: string | null
+          profile_prompt_dismissed_at: string | null
           relationship_status:
             | Database["public"]["Enums"]["relationship_status"]
             | null
@@ -971,6 +1042,7 @@ export type Database = {
           phone_number?: string | null
           phone_verified_at?: string | null
           phone_verified_via?: string | null
+          profile_prompt_dismissed_at?: string | null
           relationship_status?:
             | Database["public"]["Enums"]["relationship_status"]
             | null
@@ -1005,6 +1077,7 @@ export type Database = {
           phone_number?: string | null
           phone_verified_at?: string | null
           phone_verified_via?: string | null
+          profile_prompt_dismissed_at?: string | null
           relationship_status?:
             | Database["public"]["Enums"]["relationship_status"]
             | null
@@ -1427,6 +1500,7 @@ export type Database = {
           uploaded_at: string
         }[]
       }
+      dismiss_digest_prompt: { Args: never; Returns: undefined }
       record_auth_event: {
         Args: {
           event_name: string
@@ -1460,6 +1534,10 @@ export type Database = {
         Returns: undefined
       }
       record_profile_view: { Args: never; Returns: undefined }
+      record_session_open: {
+        Args: { p_platform?: string }
+        Returns: undefined
+      }
       reject_photo: {
         Args: {
           photo_id: string
@@ -1476,6 +1554,8 @@ export type Database = {
         Returns: undefined
       }
       revert_last_pass: { Args: never; Returns: string }
+      set_activity_digest: { Args: { p_wanted: boolean }; Returns: undefined }
+      unsubscribe_by_token: { Args: { p_token: string }; Returns: boolean }
       reverts_remaining: { Args: never; Returns: number }
       revoke_payment: {
         Args: {

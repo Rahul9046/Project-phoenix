@@ -5,6 +5,7 @@ import { navActivity } from "@/features/app-shell/activity";
 import { NavActivityProvider } from "@/features/app-shell/NavActivityProvider";
 import { AppHeader } from "@/features/app-shell/AppHeader";
 import { MobileTabBar } from "@/features/app-shell/MobileTabBar";
+import { SessionActivity } from "@/features/app-shell/SessionActivity";
 import { AuthSessionProvider } from "@/features/auth/AuthSessionProvider";
 import { authRoutes, nextRoute } from "@/features/auth/flow";
 import { loadAuthSession } from "@/features/auth/load-session";
@@ -97,6 +98,15 @@ export default async function AppGroupLayout({
     <AuthSessionProvider serverSession={session}>
       <NavActivityProvider initial={activity}>
         <div className="flex min-h-dvh flex-col bg-canvas">
+          {/*
+            Records that this member opened Eraya today, at most once a day,
+            and nothing else about the visit. Here rather than on a page because
+            both gates above have already run -- so it cannot fire for a visitor
+            or for somebody still in onboarding. Renders nothing. See
+            SessionActivity.
+          */}
+          <SessionActivity />
+
           <AppHeader
             name={name}
             email={session.user.email}

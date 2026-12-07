@@ -79,7 +79,7 @@ export const loadAuthSession = cache(async (
       // One string literal, deliberately: Supabase infers the row type from
       // the select at compile time, and a concatenated expression defeats it.
       .select(
-        "first_name, date_of_birth, gender, seeking, city_id, other_city, relationship_status, religion, languages_undisclosed, onboarding_stage, phone_verified_at, phone_verified_via",
+        "first_name, date_of_birth, gender, seeking, city_id, other_city, relationship_status, religion, languages_undisclosed, onboarding_stage, phone_verified_at, phone_verified_via, about, looking_for",
       )
       .eq("id", user.id)
       .maybeSingle(),
@@ -151,6 +151,10 @@ export const loadAuthSession = cache(async (
       religion: profile.religion,
       languages: profile.languages_undisclosed ? [] : languages,
       languagesUndisclosed: profile.languages_undisclosed ?? false,
+      // The member's own words, read back so the story step can be revisited
+      // without wiping what is already there.
+      about: profile.about,
+      lookingFor: profile.looking_for,
     },
   };
 });

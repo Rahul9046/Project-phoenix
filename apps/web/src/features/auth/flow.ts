@@ -22,6 +22,7 @@ export const authRoutes = {
   relationship: "/onboarding/relationship",
   religion: "/onboarding/religion",
   languages: "/onboarding/languages",
+  story: "/onboarding/story",
   photo: "/onboarding/photo",
   complete: "/onboarding/complete",
 } as const;
@@ -36,6 +37,16 @@ export const onboardingSteps = [
   { route: authRoutes.relationship, label: "Chapter" },
   { route: authRoutes.religion, label: "Religion" },
   { route: authRoutes.languages, label: "Languages" },
+  /*
+   * The two optional questions, counted in the progress bar.
+   *
+   * It would be tempting to leave an optional step out of the count, and it
+   * would be wrong: the indicator tells somebody how far through they are, and
+   * a step that appears without having been counted makes the bar go backwards.
+   * `photo` has always been in here for the same reason, and it has never been
+   * required either.
+   */
+  { route: authRoutes.story, label: "In your own words" },
   { route: authRoutes.photo, label: "Photo" },
 ] as const;
 
@@ -190,7 +201,11 @@ export function resolveRedirect(
    * on `onboardingCompleted` would mean bouncing away from the screen that sets
    * it, forever.
    */
-  if (route === authRoutes.photo || route === authRoutes.complete) {
+  if (
+    route === authRoutes.story ||
+    route === authRoutes.photo ||
+    route === authRoutes.complete
+  ) {
     /*
      * Somebody who has already finished is not unfinished, whatever a column
      * says.
@@ -243,17 +258,20 @@ export function nextRoute(session: AuthSession): AuthRoute {
   if (!hasLanguages(session)) return authRoutes.languages;
 
   /*
-   * The photo step is deliberately absent from here.
+   * The story and photo steps are deliberately absent from here.
    *
    * Every other step is derived from what is missing, which works because each
-   * one is required. A photograph is not: a profile without one is complete, so
-   * "has no photo" can never mean "unfinished" -- deciding otherwise would be an
-   * onboarding that nobody declining a photo could ever leave.
+   * one is required. These two are not: a profile with no photograph and
+   * nothing written is complete, so "has written nothing" can never mean
+   * "unfinished" -- deciding otherwise would be an onboarding that nobody
+   * declining either could ever leave, and 94 of the 102 members already here
+   * would be dragged back into it on their next sign-in.
    *
-   * It is reached by the languages step navigating to it, once, and it hands
-   * back here afterwards. Somebody who closes the tab on that screen and returns
-   * lands past it, which is the right outcome for an optional question that has
-   * already been asked. The app routes it the same way.
+   * They are reached by the languages step navigating to the story, the story
+   * navigating to the photo, and the photo handing back here. Somebody who
+   * closes the tab on either one and returns lands past both, which is the
+   * right outcome for an optional question that has already been asked. The app
+   * routes it the same way.
    */
   return authRoutes.complete;
 }

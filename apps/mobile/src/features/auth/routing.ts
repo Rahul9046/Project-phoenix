@@ -30,6 +30,7 @@ export const routes = {
   relationship: "/onboarding/relationship",
   religion: "/onboarding/religion",
   languages: "/onboarding/languages",
+  story: "/onboarding/story",
   photo: "/onboarding/photo",
   /*
    * Kept, and reached by nothing, for the length of the private Android beta.
@@ -137,17 +138,19 @@ export function nextRouteFor(profile: ProfileSnapshot | null): Href {
   }
 
   /*
-   * The photo step is deliberately absent from this function.
+   * The story and photo steps are deliberately absent from this function.
    *
    * Every other step is derived from what is missing, which works because each
-   * one is required. A photograph is not: a profile without one is complete, so
-   * "has no photo" can never mean "unfinished" -- deciding otherwise here would
-   * be an onboarding nobody who declines a photo could ever leave.
+   * one is required. These two are not: a profile with no photograph and
+   * nothing written is complete, so "has written nothing" can never mean
+   * "unfinished" -- deciding otherwise here would be an onboarding nobody who
+   * declines either could ever leave, and it would pull the 94 members who
+   * already have nothing written back into it on their next sign-in.
    *
-   * It is reached by the languages step navigating to it, once, and it hands
-   * back here afterwards. Somebody who closes the app on that screen and returns
-   * lands past it, which is the right outcome for an optional question that has
-   * already been asked.
+   * They are reached by the languages step navigating to the story, the story
+   * navigating to the photo, and the photo handing back here. Somebody who
+   * closes the app on either screen and returns lands past both, which is the
+   * right outcome for an optional question that has already been asked.
    */
 
   // Everything is answered. The stage catches up on the server; until it does,

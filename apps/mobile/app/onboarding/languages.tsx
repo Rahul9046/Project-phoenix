@@ -72,9 +72,12 @@ export default function LanguagesStep() {
     await refresh();
     setPending(false);
 
-    // The one step `nextRouteFor` cannot route to, because a photograph is
-    // optional and its absence never means unfinished. See routing.ts.
-    router.push(routes.photo);
+    /*
+     * On to the two optional questions, which `nextRouteFor` cannot route to --
+     * neither of them being answered ever means "unfinished", so neither can be
+     * derived from what is missing. See routing.ts.
+     */
+    router.push(routes.story);
   }
 
   return (

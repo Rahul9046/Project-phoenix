@@ -78,7 +78,12 @@ function LanguagesForm({
       return;
     }
 
-    router.push(authRoutes.photo);
+    /*
+     * On to the two optional questions, which `nextRoute` cannot route to --
+     * neither of them being answered ever means "unfinished", so neither can
+     * be derived from what is missing. See flow.ts.
+     */
+    router.push(authRoutes.story);
   }
 
   return (
