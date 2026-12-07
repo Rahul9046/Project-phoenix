@@ -33,6 +33,7 @@ Three things, none of which any other check can do.
 | `npm run reach:local:mutations` | That each of those **fails when its rule is removed** — a pass no longer counting as a decision, the reach ignored, the counts filtered by the line they describe, demonstration isolation dropped from the clause that moved |
 | `npm run eligibility:local` | That expanded relationship eligibility does what it reads — including that the existing population's decks are byte-identical before, during and after, that two never-married members are never introduced, that a client which has not declared it can render the new status is never shown one, and that withdrawing the preference does **not** take away a conversation |
 | `npm run eligibility:local:mutations` | That each of those **fails when its rule is removed** — rule 5 inverted, the preference defaulting to yes, the client-capability term dropped, the connection override removed, the write guard waved through, the photograph clause dropped, the acknowledgement constraint dropped |
+| `npm run engagement:local` | That a visit is recorded **once** per member per platform per UTC day — including under eight simultaneous calls, which the function's own `exists` check cannot survive alone — that the consent functions keep declining and dismissing apart against real rows, and that skipping both story questions leaves onboarding complete |
 | `npm run security:invariants` | Structure only — reads the migrations, executes nothing |
 
 The last one needs nothing at all and is the weakest. A policy that reads

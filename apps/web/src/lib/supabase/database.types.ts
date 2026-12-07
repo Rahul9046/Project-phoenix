@@ -1007,6 +1007,7 @@ export type Database = {
           phone_number: string | null
           phone_verified_at: string | null
           phone_verified_via: string | null
+          profile_prompt_dismissed_at: string | null
           relationship_status:
             | Database["public"]["Enums"]["relationship_status"]
             | null
@@ -1041,6 +1042,7 @@ export type Database = {
           phone_number?: string | null
           phone_verified_at?: string | null
           phone_verified_via?: string | null
+          profile_prompt_dismissed_at?: string | null
           relationship_status?:
             | Database["public"]["Enums"]["relationship_status"]
             | null
@@ -1075,6 +1077,7 @@ export type Database = {
           phone_number?: string | null
           phone_verified_at?: string | null
           phone_verified_via?: string | null
+          profile_prompt_dismissed_at?: string | null
           relationship_status?:
             | Database["public"]["Enums"]["relationship_status"]
             | null
@@ -1515,6 +1518,10 @@ export type Database = {
         Returns: undefined
       }
       record_profile_view: { Args: never; Returns: undefined }
+      record_session_open: {
+        Args: { p_platform?: string }
+        Returns: undefined
+      }
       reject_photo: {
         Args: {
           photo_id: string

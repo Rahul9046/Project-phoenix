@@ -482,3 +482,81 @@ export async function recordPhoneStepComplete(): Promise<ActionResult> {
   revalidatePath("/", "layout");
   return { ok: true };
 }
+
+/**
+ * What a member says about themselves, in their own words.
+ *
+ * ---------------------------------------------------------------------------
+ * The website could not write these at all
+ * ---------------------------------------------------------------------------
+ * `profiles.about` and `profiles.looking_for` have existed since the first
+ * migration and the website had no path to either of them: the account area is
+ * read-only apart from religion, and onboarding never asked. Every one of the
+ * 8 members who has written anything did it in the Android app, from Edit
+ * profile, which is a screen they had to go looking for.
+ *
+ * So 8 of 102 have an `about` and 7 have a `looking_for`, while every question
+ * onboarding insists on sits at 100%. That is a fact about the product, not
+ * about the members.
+ *
+ * ---------------------------------------------------------------------------
+ * Both fields optional, and blank is a real answer
+ * ---------------------------------------------------------------------------
+ * An empty or whitespace-only string is stored as NULL rather than as "". The
+ * two would be indistinguishable to a reader and very distinguishable to
+ * `profileCompleteness`, `member_card` and every count in the analysis -- a
+ * member who typed a space would have scored as having written about
+ * themselves.
+ *
+ * `undefined` means "not submitted on this form" and leaves the column alone,
+ * so the account panel can save one field without erasing the other. This
+ * mirrors the app's `saveStory` exactly, because the two clients are writing
+ * the same two columns and a difference in how they treat blanks is a
+ * difference in what the product thinks a member said.
+ *
+ * ❗ Nothing here advances `onboarding_stage`. The story step is optional and
+ * skippable; marking somebody as having started onboarding because they typed
+ * into an optional box on the account screen would be false, and the stage is
+ * what every guard on both clients routes from.
+ */
+export async function saveStory(values: {
+  about?: string | null;
+  lookingFor?: string | null;
+}): Promise<ActionResult> {
+  const userId = await requireUserId();
+  if (!userId) return { ok: false, message: "Please sign in again." };
+
+  const next: { about?: string | null; looking_for?: string | null } = {};
+  if (values.about !== undefined) next.about = values.about?.trim() || null;
+  if (values.lookingFor !== undefined) {
+    next.looking_for = values.lookingFor?.trim() || null;
+  }
+
+  // Nothing to write is a success. A member who pressed Save on an untouched
+  // panel has not failed at anything.
+  if (Object.keys(next).length === 0) return { ok: true };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("profiles").update(next).eq("id", userId);
+
+  if (error) {
+    /*
+     * The values are deliberately absent from this line. They are free text a
+     * member wrote about their own life, and a failed write is not a reason to
+     * put it in a log somebody else will read -- the same rule `saveReligion`
+     * follows.
+     */
+    logFailure("saveStory", error);
+    return { ok: false, message: describeSaveFailure(error) };
+  }
+
+  revalidatePath("/onboarding", "layout");
+  revalidatePath("/account");
+  /*
+   * The signed-in layout, because the home screen's completion prompt reads
+   * these two columns and must not keep asking for something that has just
+   * been given.
+   */
+  revalidatePath("/", "layout");
+  return { ok: true };
+}

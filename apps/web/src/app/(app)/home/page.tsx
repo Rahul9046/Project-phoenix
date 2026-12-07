@@ -3,6 +3,7 @@ import Link from "next/link";
 import { greetingKey } from "@eraya/i18n";
 
 import { DigestOptInPrompt } from "@/features/account/DigestOptInPrompt";
+import { ProfileCompletionPrompt } from "@/features/account/ProfileCompletionPrompt";
 import { getT } from "@/features/i18n/server";
 import { appRoutes } from "@/features/app-shell/nav";
 import { loadAuthSession } from "@/features/auth/load-session";
@@ -76,6 +77,28 @@ export default async function HomePage() {
           to get past. Ignoring it is a supported outcome.
         */}
         <DigestOptInPrompt />
+
+        {/*
+          One nudge about the profile, and the only place on this page that
+          asks for anything.
+
+          It renders nothing once dismissed -- recorded in the database, so
+          closing it here closes it in the app too -- and nothing when there is
+          nothing outstanding. The "Your profile" section at the foot of the
+          page is furniture and deliberately carries no ask, so the same list
+          never appears twice.
+
+          ❗ It renders nothing when the only outstanding item is a photograph
+          in the review queue, which is 9 members in production. Asking them
+          for a photograph would be the product losing track of what it was
+          given; they get the one reassurance line instead.
+        */}
+        {completeness.promptDismissed ? null : (
+          <ProfileCompletionPrompt
+            missing={completeness.missing}
+            awaiting={completeness.awaiting}
+          />
+        )}
 
         {/* --- Interest received -----------------------------------------
             First on the page, because it is the only item here that is news.
@@ -204,19 +227,24 @@ export default async function HomePage() {
             {t("home.profileTitle")}
           </h2>
 
-          {completeness.missing.length === 0 ? (
+          {/*
+            A confirmation when there is nothing left, and otherwise nothing.
+            The ask lives in the prompt at the top of the page; repeating the
+            list here would be the same sentence twice on one screen.
+
+            This used to build its own English -- "One thing left: your
+            name." -- from labels that only existed in English, so it was the
+            one untranslated sentence on the signed-in home. It was also
+            measuring the five answers onboarding will not let anybody past, so
+            it told all 102 onboarded members their profile was complete. See
+            `getProfileCompleteness`.
+          */}
+          {completeness.missing.length === 0 &&
+          completeness.awaiting.length === 0 ? (
             <p className="mt-3 leading-relaxed text-ink-muted">
               {t("home.profileComplete")}
             </p>
-          ) : (
-            <p className="mt-3 leading-relaxed text-ink-muted">
-              {completeness.missing.length === 1
-                ? `One thing left: ${completeness.missing[0].toLowerCase()}.`
-                : `A few things left: ${completeness.missing
-                    .map((m) => m.toLowerCase())
-                    .join(", ")}.`}
-            </p>
-          )}
+          ) : null}
 
           <Button
             href={appRoutes.account}

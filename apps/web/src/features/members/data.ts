@@ -1,5 +1,11 @@
 import "server-only";
 
+import {
+  COMPLETENESS_ITEMS,
+  profileCompleteness,
+  type Completeness,
+} from "@eraya/completeness";
+
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -192,8 +198,21 @@ export async function getIntroductions(
    * is not. `discover_members` is STABLE and cannot write, hence the separate
    * call. Never awaited: a funnel measurement must not delay the screen, and if
    * it fails the member should never know.
+   *
+   * ❗ `record_product_event` with a platform rather than the zero-argument
+   * `record_discovery_view()`. The old function still exists and is still
+   * granted, because APKs already on people's phones call it -- giving it a
+   * parameter with a default would have made that two-argument-less call
+   * ambiguous and broken discovery on every installed build. The event name is
+   * identical, so no count changes; only the column that was null on 3034 of
+   * the 3060 rows in the table.
    */
-  void supabase.rpc("record_discovery_view").then(undefined, () => {});
+  void supabase
+    .rpc("record_product_event", {
+      event_name: "discovery_viewed",
+      platform: "web",
+    })
+    .then(undefined, () => {});
 
   return toCards(supabase, (data ?? []) as RawCard[]);
 }
@@ -384,58 +403,103 @@ export async function getConversation(
   };
 }
 
-/** How complete this member's own profile is, for the quiet nudge on home. */
-export async function getProfileCompleteness(): Promise<{
-  done: number;
-  total: number;
-  missing: string[];
-}> {
+/**
+ * How complete this member's own profile is, for the quiet nudge on home.
+ *
+ * ---------------------------------------------------------------------------
+ * What this used to measure, and why it measured nothing
+ * ---------------------------------------------------------------------------
+ * It counted the name, the age, the city, the chapter and the languages -- five
+ * things onboarding will not let anybody past. So it answered 5 of 5 for all
+ * 102 onboarded members, the home screen said "Your profile is complete" to
+ * every single one of them, and 90% of those profiles had no photograph and
+ * nothing written in them. A progress indicator that is always full is worse
+ * than none: it is the product telling somebody there is nothing left to do.
+ *
+ * The calculation now lives in `@eraya/completeness`, shared with the app, and
+ * counts the three things that are genuinely still open to a member. See that
+ * module for why a restricted photograph is complete and why a photograph in
+ * the review queue is not a missing one.
+ *
+ * ---------------------------------------------------------------------------
+ * Three reads, separately, on purpose
+ * ---------------------------------------------------------------------------
+ * The moderation states come from `profile_photos` directly rather than from
+ * `my_photos()`. The owner's own select policy covers exactly their own rows,
+ * the column is right there, and it needs no function -- so there is nothing
+ * for a future migration to forget to re-grant. ❗ It must never be
+ * `member_photos`: that view hides a pending photograph from everybody but a
+ * moderator, so it would report an empty set for precisely the 9 members whose
+ * only photograph is waiting, and they would be asked for another one.
+ *
+ * And the dismissal is read on its own. `profile_prompt_dismissed_at` arrives
+ * with a migration that is applied AFTER this code deploys, so for a window
+ * measured in days the column does not exist -- and selecting it alongside
+ * `about` would fail the whole statement with `42703` and lose both. Read
+ * apart, its absence costs only the dismissal, which degrades to "not
+ * dismissed": the prompt is shown, which is the direction that cannot mislead
+ * anybody.
+ */
+export type ProfileCompleteness = Completeness & {
+  /** True when this member has closed the completion prompt. */
+  promptDismissed: boolean;
+};
+
+const EMPTY_COMPLETENESS: ProfileCompleteness = {
+  done: 0,
+  total: COMPLETENESS_ITEMS.length,
+  missing: [],
+  awaiting: [],
+  /*
+   * Dismissed, for a member who could not be identified.
+   *
+   * `missing` is empty too, so nothing would render either way -- but saying
+   * "dismissed" means a caller that only checks this flag also renders nothing,
+   * rather than showing a signed-out visitor a prompt about their profile.
+   */
+  promptDismissed: true,
+};
+
+/** PostgREST's and Postgres' answers for a column that is not there yet. */
+const COLUMN_ABSENT = new Set(["42703", "PGRST204", "PGRST205", "PGRST202"]);
+
+export async function getProfileCompleteness(): Promise<ProfileCompleteness> {
   const supabase = await createClient();
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { done: 0, total: 0, missing: [] };
+  if (!user) return EMPTY_COMPLETENESS;
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select(
-      "first_name, date_of_birth, gender, city_id, other_city, relationship_status, languages_undisclosed",
-    )
-    .eq("id", user.id)
-    .maybeSingle();
+  const [{ data: profile }, { data: photos }, dismissal] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("about, looking_for")
+      .eq("id", user.id)
+      .maybeSingle(),
+    supabase.from("profile_photos").select("moderation_state"),
+    supabase
+      .from("profiles")
+      .select("profile_prompt_dismissed_at")
+      .eq("id", user.id)
+      .maybeSingle(),
+  ]);
 
-  const { data: languages } = await supabase
-    .from("profile_languages")
-    .select("language_id")
-    .eq("profile_id", user.id);
+  const completeness = profileCompleteness({
+    about: profile?.about,
+    lookingFor: profile?.looking_for,
+    photos: (photos ?? []).map((row) => row.moderation_state),
+  });
 
-  const checks: { label: string; done: boolean }[] = [
-    { label: "Your name", done: Boolean(profile?.first_name) },
-    { label: "Your age", done: Boolean(profile?.date_of_birth) },
-    { label: "Your city", done: Boolean(profile?.city_id ?? profile?.other_city) },
-    { label: "Your chapter", done: Boolean(profile?.relationship_status) },
-    {
-      label: "Languages",
-      done: Boolean(profile?.languages_undisclosed) || (languages?.length ?? 0) > 0,
-    },
-    /*
-     * The phone is deliberately not counted.
-     *
-     * It was, while verification was compulsory and "not added" meant somebody
-     * had not finished. It is optional now, so counting it would tell a member
-     * who weighed the choice and declined that their profile is incomplete --
-     * a nudge toward something they have already decided about, dressed up as a
-     * missing answer. A choice is not an omission.
-     *
-     * A photo is absent from this list for the same reason and always has been.
-     */
-  ];
+  const dismissalUnavailable =
+    dismissal.error !== null &&
+    Boolean(dismissal.error.code && COLUMN_ABSENT.has(dismissal.error.code));
 
   return {
-    done: checks.filter((c) => c.done).length,
-    total: checks.length,
-    missing: checks.filter((c) => !c.done).map((c) => c.label),
+    ...completeness,
+    promptDismissed: dismissalUnavailable
+      ? false
+      : Boolean(dismissal.data?.profile_prompt_dismissed_at),
   };
 }
 

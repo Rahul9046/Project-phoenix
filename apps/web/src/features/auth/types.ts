@@ -132,6 +132,20 @@ export type OnboardingProfile = {
    * member who declined from one who has not reached the question yet.
    */
   languagesUndisclosed: boolean;
+  /**
+   * What the member wrote about themselves, and what they are hoping for.
+   *
+   * Both optional and both nullable, and null here means "has written
+   * nothing" -- there is no declined state to distinguish, because nobody is
+   * asked to decline: the story step can be skipped and a profile with
+   * neither is complete.
+   *
+   * On the client so the step can be revisited without losing what is already
+   * there, and so `StoryScreen` seeds its boxes from the member's own words
+   * rather than from blank.
+   */
+  about: string | null;
+  lookingFor: string | null;
 };
 
 export type AuthSession = {
@@ -166,6 +180,8 @@ export const emptyProfile: OnboardingProfile = {
   religion: null,
   languages: [],
   languagesUndisclosed: false,
+  about: null,
+  lookingFor: null,
 };
 
 export const anonymousSession: AuthSession = {

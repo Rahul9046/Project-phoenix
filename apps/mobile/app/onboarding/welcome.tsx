@@ -3,12 +3,14 @@ import { Animated, View } from "react-native";
 import { router } from "expo-router";
 
 import { ErayaMark } from "@/brand/ErayaMark";
+import { DigestOptInPrompt } from "@/features/account/DigestOptInPrompt";
 import { useSession } from "@/features/auth/SessionProvider";
 import { useT } from "@/features/i18n/LocaleProvider";
 import { routes } from "@/features/auth/routing";
 import { completeOnboarding } from "@/features/onboarding/data";
-import { colors, motion, space } from "@/theme/tokens";
+import { motion, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
+import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
 /**
@@ -84,14 +86,22 @@ export default function Welcome() {
 
   const name = profile?.firstName;
 
+  /*
+   * A `Screen` rather than a plain centred `View`, and the change is only
+   * structural: `justifyContent: "center"` on a `flexGrow: 1` content container
+   * keeps the quiet, vertically centred moment exactly as it was on a screen
+   * with nothing else on it -- and lets the page scroll on the occasions when
+   * the opt-in card is there, on a small handset, in a language that sets wider
+   * than English. The entry screen is laid out the same way for the same
+   * reason.
+   */
   return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: colors.canvas,
-        alignItems: "center",
+    <Screen
+      topInset
+      contentStyle={{
+        flexGrow: 1,
         justifyContent: "center",
-        paddingHorizontal: space.gutter,
+        alignItems: "center",
       }}
     >
       <Animated.View
@@ -119,12 +129,29 @@ export default function Welcome() {
         </Text>
       </Animated.View>
 
+      {/*
+        Asked here because this is the moment it is about to matter: the next
+        thing that happens to this account is somebody expressing interest in
+        it, and until now the app had no way to say so.
+
+        Below the welcome and above the button, so it is read rather than
+        scrolled past -- and it renders nothing at all if they have answered
+        before, dismissed it before, or the schema cannot be reached. It never
+        blocks: the button below works whether or not it has been answered.
+
+        ❗ Full width rather than inside the centred animated block. The card is
+        furniture; the sentence above it is the moment.
+      */}
+      <View style={{ alignSelf: "stretch" }}>
+        <DigestOptInPrompt />
+      </View>
+
       <Button
         label={t("onboarding.complete.cta")}
         onPress={() => void enter()}
         loading={pending}
         style={{ marginTop: space.region, alignSelf: "stretch" }}
       />
-    </View>
+    </Screen>
   );
 }

@@ -19,6 +19,7 @@ import type { SocialProviderId } from "@/features/auth/types";
  */
 export function AuthMethods({
   providers,
+  emphasiseFirstProvider = false,
   emailHref,
   emailCta,
   dividerLabel,
@@ -28,6 +29,16 @@ export function AuthMethods({
 }: {
   /** Social providers Supabase actually has configured. May be empty. */
   providers: readonly SocialProviderId[];
+  /**
+   * Draws the first provider as the primary action, with a line saying why.
+   *
+   * Set on signup only. Email converts 34 points worse than Google there, and
+   * 19 of the 26 accounts that never finished onboarding came in by email -- so
+   * the better path is made to look like the better path. On login nobody is
+   * choosing a method for the first time, and an emphasis would only muddle
+   * somebody looking for the door they already use.
+   */
+  emphasiseFirstProvider?: boolean;
   emailHref: string;
   emailCta: string;
   dividerLabel: string;
@@ -45,7 +56,10 @@ export function AuthMethods({
       */}
       {providers.length > 0 ? (
         <>
-          <SocialLoginButtons providers={providers} />
+          <SocialLoginButtons
+            providers={providers}
+            emphasiseFirst={emphasiseFirstProvider}
+          />
           <AuthDivider label={dividerLabel} />
         </>
       ) : null}

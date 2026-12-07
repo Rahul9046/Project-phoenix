@@ -57,6 +57,15 @@ export default function YouLayout() {
         options={{ title: t("account.language.title") }}
       />
       <Stack.Screen name="settings" options={{ title: "Settings" }} />
+      {/*
+        Translated, like the language screen's own header, because a member who
+        has come here to stop Eraya emailing them should be able to read the
+        title of the screen that does it.
+      */}
+      <Stack.Screen
+        name="notifications"
+        options={{ title: t("account.notifications.title") }}
+      />
       <Stack.Screen
         name="logout"
         options={{ title: "Log out", presentation: "modal" }}

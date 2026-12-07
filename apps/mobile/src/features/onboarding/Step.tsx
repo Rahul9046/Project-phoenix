@@ -46,6 +46,15 @@ export const onboardingSteps = [
   "relationship",
   "religion",
   "languages",
+  /*
+   * The two optional questions, counted in the progress bar.
+   *
+   * Leaving an optional step out of the count would be tempting and wrong: the
+   * bar tells somebody how far through they are, and a step that appears
+   * without having been counted makes it go backwards. "photo" has always been
+   * in this list for the same reason, and has never been required either.
+   */
+  "story",
   "photo",
 ] as const;
 

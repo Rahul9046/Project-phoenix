@@ -821,11 +821,98 @@ optional tidiness, not part of stopping the email.
 
 ## Compatibility
 
-**The Android app needs no change and gets none.** Email requires no client
-code, which is the whole argument for doing email before push: it reaches every
-member on every build, v0.1.4 included, where a push notification would need
-`expo-notifications`, a config plugin and a new release that half the fleet
-would never be told about.
+**Email requires no client code to be DELIVERED**, which is the whole argument
+for doing email before push: it reaches every member on every build, v0.1.4
+included, where a push notification would need `expo-notifications`, a config
+plugin and a new release that half the fleet would never be told about.
+
+### ❗ 2026-12-07: "the Android app needs no change" was the most expensive
+### sentence in this document
+
+It said the app needed no change and got none. That was true of **delivery** and
+false of **consent**, and the gap cost the whole feature.
+
+Read on production 2026-12-06, five days after the pilot went live:
+
+| | |
+| --- | --- |
+| Cron runs | succeeded every day |
+| **Deliveries, all time** | **1** |
+| Onboarded members with no recorded answer | **88 of 103 (85.4%)** |
+| Members with at least one unanswered positive interest | 29 |
+| …of whom could be emailed | **1** |
+
+The other 28 could not be emailed for one reason: nobody had asked them.
+`activity_digest_default_optin` is false and stays false, so a member who is
+never asked is never emailed — which is the right default and is also why the
+asking is the feature. The prompt existed in two places, both web-only; the
+app's Settings screen rendered an honest "not built yet" card; and roughly half
+of all sessions come from Android.
+
+**So the channel was built, deployed, scheduled, free, and being used once.**
+
+### What the app has now
+
+| Surface | File |
+| --- | --- |
+| The opt-in card, on the signed-in home | `app/(tabs)/home.tsx` |
+| The same card, at the end of onboarding | `app/onboarding/welcome.tsx` |
+| A row in You → Settings | `app/you/settings.tsx` |
+| The preference screen behind it | `app/you/notifications.tsx` |
+| The data layer, mirroring the website's | `src/features/account/notifications.ts` |
+
+Every rule the website keeps, the app keeps, because they are reading and
+writing **one column** and neither owns the meaning:
+
+- **Nothing preselected.** Two buttons, neither chosen. Two explicit choices
+  rather than a `Switch`, because a switch has no way to look un-answered — an
+  off switch is a claim about a decision the member has not made.
+- **Declining and dismissing stay different.** "No thanks" writes
+  `activity_digest = false`. The close control writes
+  `digest_prompt_dismissed_at` and leaves the preference NULL. The distinction
+  is held by `dismiss_digest_prompt`, which cannot touch the preference at all.
+- **Asked once, then never again, on either client.** The gate is
+  `preference === null && !promptDismissed`, read from Postgres — so an answer
+  given on the website silences the card in the app, and a member who
+  unsubscribed from an email footer is never asked again by a prompt.
+- **Nothing is defaulted in and nothing is backfilled.** No existing preference
+  is read, rewritten or inferred.
+- **The caps are untouched**, and verified against production on 2026-12-07:
+  `activity_digest_daily_cap` **30**, `activity_digest_member_daily_cap` **5**,
+  `activity_digest_default_optin` **false**. The suppression list, the
+  `activity_digest_enabled` switch and the schedule are all server-side and this
+  milestone contains no statement that writes any of them.
+
+  ❗ **5 is five PEOPLE a day, not five emails per person.** The pilot cap is a
+  count of member-digest recipients across the whole product per UTC day: the
+  worker reads `digest_sent_count_for_kind('activity_digest')`, which counts the
+  day's digest sends across everybody, and spends
+  `min(shared budget, member cap − digests already sent today)`. So the ceiling
+  is five members receiving one digest each. Read the other way round — as a
+  per-member allowance — it would suggest the pilot can reach the whole opted-in
+  population, which is the opposite of what it does. (A member cannot receive two
+  in a day regardless: `activity_digest_candidates` only returns somebody who has
+  unseen activity and no send claimed today.)
+
+  ❗ Adding the opt-in SURFACE is not widening the pilot — but a real opted-in
+  population is now possible for the first time, so the cap should be revisited
+  **consciously and separately**.
+
+`set_activity_digest` rather than an upsert, for the privilege reason recorded
+in `eraya-postgrest-upsert-needs-pk-update`: `.upsert()` makes PostgREST assign
+`profile_id` in the conflict clause, a member has no UPDATE privilege on it, and
+every save answers `42501`. Typecheck, lint and the unit tests were all green
+over that on the website.
+
+### The window where the app has no table
+
+On the web the gap between a merge and a migration is days. On Android it is
+longer and the other way round: a build is published once and then lives on
+people's phones, so a version of the app can be running against a database that
+predates it and, far more often, one that is ahead of it. The behaviour is
+identical either way — `available: false`, render nothing — and the Settings row
+itself is not drawn until the schema has answered, so there is never a row
+leading to a screen whose writes cannot land.
 
 The web gains two pages — `/unsubscribe` and `/api/unsubscribe` — one panel in
 Account → Settings, and a dismissible opt-in prompt on the signed-in home and at

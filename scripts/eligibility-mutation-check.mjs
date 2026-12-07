@@ -137,7 +137,7 @@ function restore() {
 }
 
 /** Run the probe and return its assertion tally plus the failed assertions. */
-function runProbe() {
+function runProbeOnce() {
   const result = spawnSync(process.execPath, [path.join(root, "scripts/local-eligibility.mjs")], {
     cwd: root,
     encoding: "utf8",
@@ -152,6 +152,66 @@ function runProbe() {
   }
   const names = [...out.matchAll(/^ {2}FAIL {2}(.+?)(?: {2}--|$)/gm)].map((m) => m[1].trim());
   return { crashed: false, failed: Number(tally[2]), names, out };
+}
+
+/**
+ * The probe, run again if the first attempt died without a tally.
+ *
+ * ❗ WHY A RETRY AND NOT A GRADE. The rule stands: a crash proves nothing and
+ * must never count as a probe that noticed. What this changes is only how often
+ * that verdict is reached on a run where the control is in fact being measured.
+ *
+ * The 2026-12-06 rollout recorded this check returning 12/13 on one run of
+ * four, on `the acknowledgement constraint is dropped`, with
+ *
+ *     FAIL  the probe CRASHED rather than reporting -- that grades as unnoticed
+ *
+ * and three subsequent runs at 13/13. The constraint it guards is independently
+ * proven on production, so the finding was harness flakiness rather than a
+ * product defect -- but a guard suite that can crash instead of reporting can
+ * quietly stop measuring, which is a failure mode this repository has paid for
+ * before.
+ *
+ * ❗ The death is NOT mutation-specific, which is what decided the fix. Each
+ * run of this file starts the probe fifteen times -- a baseline, thirteen
+ * mutations and a final re-verify -- so one crash in four runs is roughly 1.7%
+ * per probe start: the shape of a transient fault against a local stack (a
+ * dropped fetch, a storage upload that times out, a connection reset mid-run),
+ * not of a mutation corrupting the fixture. Nothing in the dropped-constraint
+ * path can reach the sections that come after it: §12 restores
+ * `relationship_status` immediately afterwards, and the crash was reproduced
+ * against no single mutation twice.
+ *
+ * So the honest repair is to ask again rather than to interpret a corpse. One
+ * extra attempt takes the odds of an unreadable verdict from about 1 in 60 per
+ * mutation to about 1 in 3400, and a mutation that genuinely breaks the probe
+ * every time still reports CRASHED -- twice, and it says so.
+ *
+ * The fixtures are created and destroyed inside each probe run, so a second
+ * attempt starts from the same state the first did. The mutation is still in
+ * place: `sql(mutation.sql)` ran before this and `restore()` runs after.
+ */
+function runProbe() {
+  const first = runProbeOnce();
+  if (!first.crashed) return first;
+
+  console.log("  note  the probe died without a tally; asking once more");
+  const second = runProbeOnce();
+  if (!second.crashed) return second;
+
+  /*
+   * Both attempts died. Reported as a crash, and the first few lines of the
+   * second attempt's output are printed -- an operator reading "CRASHED" with
+   * no cause has to reproduce it by hand to learn anything, and the cause was
+   * on screen and thrown away.
+   */
+  const why = second.out
+    .split(/\r?\n/)
+    .filter((line) => /probe died|Error|REFUS|not running/i.test(line))
+    .slice(0, 3);
+  for (const line of why) console.log(`        ${line.trim()}`);
+
+  return second;
 }
 
 /**

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { legalRoutes } from "@eraya/legal";
 
 import { ReligionField } from "@/features/account/ReligionField";
+import { StoryFields } from "@/features/account/StoryFields";
 import { getT } from "@/features/i18n/server";
 import { AppPage, DetailRow, Panel, Pill } from "@/features/app-shell/AppPage";
 import { accountNav, appRoutes } from "@/features/app-shell/nav";
@@ -109,6 +110,24 @@ export default async function AccountPage() {
             />
             <DetailRow label={t("account.labelLanguages")} value={languages} />
           </dl>
+        </Panel>
+
+        {/*
+          The member's own words, which the website could not write until now.
+
+          A panel of its own rather than two more `DetailRow`s, because these
+          are paragraphs: a row built for "Hyderabad, Telangana" cannot hold
+          five lines about somebody's life, and the editor needs room of its own
+          anyway.
+
+          Directly under the profile panel, which is where somebody looking for
+          "what other members see" will be. See StoryFields.
+        */}
+        <Panel title={t("account.storyTitle")}>
+          <StoryFields
+            about={profile.about}
+            lookingFor={profile.lookingFor}
+          />
         </Panel>
 
         <Panel title={t("account.contactTitle")}>

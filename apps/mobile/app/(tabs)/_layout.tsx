@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ActivityProvider, useActivity } from "@/features/activity/ActivityProvider";
+import { SessionActivity } from "@/features/activity/SessionActivity";
 import { useSession } from "@/features/auth/SessionProvider";
 import { isOnboarded, nextRouteFor, routes } from "@/features/auth/routing";
 import { useT } from "@/features/i18n/LocaleProvider";
@@ -79,6 +80,13 @@ export default function TabsLayout() {
 
   return (
     <ActivityProvider>
+      {/*
+        Records that this member opened Eraya today, at most once a day, and
+        nothing else about the visit. Mounted here because this is the first
+        point at which somebody is both signed in and onboarded -- the three
+        guards above have already run. Renders nothing. See SessionActivity.
+      */}
+      <SessionActivity />
       <TabsInner />
     </ActivityProvider>
   );

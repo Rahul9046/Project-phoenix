@@ -3,6 +3,8 @@
 import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { looksLikeEmail, suggestEmailCorrection } from "@eraya/email-hints";
+
 import { ErrorMessage } from "@/features/auth/components/ErrorMessage";
 import { FormField, inputClasses } from "@/features/auth/components/FormField";
 import { SuccessMessage } from "@/features/auth/components/SuccessMessage";
@@ -13,13 +15,16 @@ import { authRoutes } from "@/features/auth/flow";
 import { describeAuthError } from "@/features/auth/describeAuthError";
 import { useT } from "@/features/i18n/LocaleProvider";
 
-/**
- * Deliberately forgiving: the only thing checked here is that the address looks
- * like an address. Supabase creates the account on first sign-in, so an
- * unfamiliar email is simply someone new — never a rejection.
+/*
+ * The shape check and the typo check both come from `@eraya/email-hints`, so
+ * the app applies exactly the same rules.
+ *
+ * The shape check is deliberately forgiving -- an `@`, a dot and no whitespace
+ * -- because Supabase creates the account on first sign-in and an unfamiliar
+ * address is simply somebody new rather than a rejection. The typo check is the
+ * new half, and it is a question rather than a correction: see that module for
+ * why `rahul@gmil.com` must never be silently redirected to Gmail.
  */
-const looksLikeEmail = (value: string) =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
 /**
  * How long before another code may be asked for.
@@ -71,6 +76,17 @@ export function EmailAuthForm() {
    */
   const [resendAt, setResendAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  /**
+   * A spelling we think is a slip, and nothing has been sent about it.
+   *
+   * ❗ Held in state rather than acted on. Six of the ten never-confirmed
+   * addresses in production hard-bounced -- the mailbox does not exist -- and
+   * the product noticed none of it. This is the noticing. The DECIDING stays
+   * with the member, because somebody really does own `rahul@gmil.com` and
+   * quietly sending their sign-in code to Gmail would lock them out of their
+   * own account without a word.
+   */
+  const [suggestion, setSuggestion] = useState<string | null>(null);
 
   const resendIn =
     resendAt === null ? 0 : Math.max(0, Math.ceil((resendAt - now) / 1000));
@@ -97,6 +113,20 @@ export function EmailAuthForm() {
 
     setFieldError(null);
     setFormError(null);
+
+    /*
+     * Asked once, and only when the member has not already answered it.
+     *
+     * `suggestion` is cleared whenever the field changes, so editing the
+     * address asks again about the new spelling -- and pressing "use what I
+     * typed" sends immediately rather than putting the same question up twice.
+     */
+    const hint = suggestEmailCorrection(trimmed);
+    if (hint && suggestion === null) {
+      setSuggestion(hint.suggestion);
+      return;
+    }
+
     setPending(true);
 
     try {
@@ -170,6 +200,23 @@ export function EmailAuthForm() {
         <p className="mt-2 text-sm leading-relaxed text-ink-subtle">
           {t("auth.email.sentHint")}
         </p>
+        {/*
+          Where to look, and what to do if the address was wrong.
+
+          The product used to show the address and stop there. Of the ten
+          accounts that never confirmed, all ten were sent a code -- so for at
+          least four of them the email arrived somewhere they did not look, and
+          for six it could not arrive at all. Naming Spam and Promotions costs a
+          line; "use a different address" was already available below and is now
+          pointed at, because somebody who has mistyped their own email does not
+          think to look for a link called "Use a different email address".
+        */}
+        <p className="mt-2 text-sm leading-relaxed text-ink-subtle">
+          {t("auth.email.sentSpamHint")}
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-ink-subtle">
+          {t("auth.email.sentWrongAddress")}
+        </p>
 
         <form onSubmit={handleVerify} noValidate className="mt-7">
           <FormField id={codeId} label={t("auth.email.codeLabel")} error={fieldError}>
@@ -235,6 +282,7 @@ export function EmailAuthForm() {
               setCode("");
               setFieldError(null);
               setFormError(null);
+              setSuggestion(null);
             }}
             className="rounded-full px-2 py-1 text-[0.95rem] font-medium text-ink-subtle underline underline-offset-4 hover:text-ink"
           >
@@ -260,6 +308,9 @@ export function EmailAuthForm() {
             onChange={(event) => {
               setEmail(event.target.value);
               if (fieldError) setFieldError(null);
+              // A new spelling is a new question. Keeping the old answer would
+              // mean an edited address was never checked at all.
+              if (suggestion) setSuggestion(null);
             }}
             placeholder={t("auth.email.placeholder")}
             disabled={pending}
@@ -267,6 +318,57 @@ export function EmailAuthForm() {
           />
         )}
       </FormField>
+
+      {/*
+        "Did you mean ...?" -- a question with two real answers.
+
+        It appears INSTEAD of sending, once, and the submit button below is what
+        answers it either way: pressing "Use what I typed" clears the suggestion
+        and the next press sends to the address as typed. So there is no state in
+        which a member is stuck behind this, and no state in which a code has
+        been sent to an address they did not choose.
+
+        Deliberately not an error. The address may well be right -- this is a
+        guess from the spelling, and the copy says so.
+      */}
+      {suggestion ? (
+        <div
+          role="status"
+          className="mt-4 rounded-xl border border-line bg-sand px-4 py-3.5"
+        >
+          <p className="text-[0.95rem] font-medium text-ink">
+            {t("auth.email.typoTitle", { suggestion })}
+          </p>
+          <p className="mt-1.5 text-[0.9rem] leading-relaxed text-ink-muted">
+            {t("auth.email.typoBody")}
+          </p>
+          <div className="mt-3.5 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                /*
+                 * Accepting puts the corrected address in the field rather than
+                 * sending straight away. The member sees exactly what is about
+                 * to be used, and the ordinary submit does the sending -- so
+                 * there is one code path that sends, not two.
+                 */
+                setEmail(suggestion);
+                setSuggestion(null);
+              }}
+              className="rounded-full bg-ember px-4 py-2 text-[0.95rem] font-medium text-canvas transition-colors hover:bg-ember-strong"
+            >
+              {t("auth.email.typoAccept", { suggestion })}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSuggestion(null)}
+              className="rounded-full border border-line px-4 py-2 text-[0.95rem] font-medium text-ink-muted transition-colors hover:border-ink-subtle"
+            >
+              {t("auth.email.typoKeep")}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {formError ? (
         <ErrorMessage className="mt-4">{formError}</ErrorMessage>

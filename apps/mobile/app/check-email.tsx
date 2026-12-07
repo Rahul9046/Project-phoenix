@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -36,6 +36,29 @@ import { LanguageSwitcher } from "@/features/i18n/LanguageSwitcher";
  * The screen stays mounted while someone leaves for their inbox, so if the link
  * does work the session provider notices and this redirects out on its own.
  */
+/**
+ * How long before another code may be asked for.
+ *
+ * ❗ The same minute the website enforces, and the reason is sharper than
+ * politeness: the email rate limit is ACCOUNT-WIDE, not per member. Until this
+ * existed the control here was disabled only while its request was in flight,
+ * so one person waiting on a slow inbox could press it a dozen times and spend
+ * a budget every other member shares -- and the people refused next are the new
+ * ones, on their first contact with the product. The website has had this since
+ * PR #95; this screen did not, and it is the one half of the flow that lives on
+ * a phone with a flaky connection.
+ *
+ * A wait rather than a refusal. The control stays visible and says when it will
+ * work, because a member who cannot see the code has a real problem and hiding
+ * the way to fix it is not an answer.
+ *
+ * This is a courtesy, not a control. What actually protects the account is
+ * Supabase's own limit, on the server; a cooldown in a component is worth
+ * exactly as much as the app running it, which is why it is only the half that
+ * stops honest impatience.
+ */
+const RESEND_AFTER_SECONDS = 60;
+
 export default function CheckEmail() {
   const { loading, session, profile } = useSession();
   const params = useLocalSearchParams<{ email?: string }>();
@@ -46,6 +69,27 @@ export default function CheckEmail() {
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /**
+   * When the wait ends, not how much of it is left.
+   *
+   * A timestamp compared against the clock, which is what the website's form
+   * does and for a reason worth repeating: a countdown made of ticks runs as
+   * slowly as the timer is throttled, and a backgrounded app is throttled
+   * hard -- so somebody who switched to their mail app and came back would be
+   * told to wait far longer than a minute. Reading the clock is immune to that.
+   */
+  const [resendAt, setResendAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const resendIn =
+    resendAt === null ? 0 : Math.max(0, Math.ceil((resendAt - now) / 1000));
+
+  useEffect(() => {
+    if (resendAt === null) return;
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [resendAt]);
 
   const email = params.email ?? "";
 
@@ -92,11 +136,20 @@ export default function CheckEmail() {
   }
 
   async function resend() {
-    if (!email) return;
+    if (!email || resending || resendIn > 0) return;
     setResending(true);
     setError(null);
 
     const result = await sendEmailSignIn(email);
+
+    /*
+     * The wait starts only on a confirmed send.
+     *
+     * Starting it on every press would make a failed attempt cost the member a
+     * minute for an email that was never sent -- and the account-wide budget
+     * was not spent either, so there is nothing to protect.
+     */
+    if (result.ok) setResendAt(Date.now() + RESEND_AFTER_SECONDS * 1000);
 
     toast.show(
       result.ok ? t("auth.email.resent") : t(result.messageKey),
@@ -179,13 +232,38 @@ export default function CheckEmail() {
         <Text variant="caption" tone="muted">
           {t("auth.email.linkNote")}
         </Text>
+        {/*
+          Where to look, and what to do if the address was wrong.
+
+          Of the ten accounts in production that never confirmed, all ten were
+          sent a code -- so for four of them it arrived somewhere they did not
+          look, and for six it could not arrive at all. Naming Spam and
+          Promotions costs a line; "use a different address" was already at the
+          bottom of this screen and is now pointed at, because somebody who has
+          mistyped their own email does not go looking for a link called "Use a
+          different email address".
+        */}
+        <Text variant="caption" tone="muted" style={{ marginTop: space.sm }}>
+          {t("auth.email.sentSpamHint")}
+        </Text>
+        <Text variant="caption" tone="muted" style={{ marginTop: space.sm }}>
+          {t("auth.email.sentWrongAddress")}
+        </Text>
       </View>
 
       <View style={{ marginTop: space.xxl, alignItems: "center", gap: space.sm }}>
         <TextButton
-          label={resending ? t("common.sending") : t("auth.email.resend")}
+          label={
+            resending
+              ? t("common.sending")
+              : resendIn > 0
+                ? /* Already translated into all six for the phone flow, and the
+                     same sentence for the same wait. */
+                  t("auth.otp.resendIn", { seconds: resendIn })
+                : t("auth.email.resend")
+          }
           tone="muted"
-          disabled={resending || !email}
+          disabled={resending || resendIn > 0 || !email}
           onPress={() => void resend()}
         />
         <TextButton

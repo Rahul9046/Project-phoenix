@@ -391,6 +391,29 @@ function PhotoForm() {
               {t("onboarding.photo.limitNote")}
             </p>
 
+            {/*
+              What happens after a photograph is chosen, said before it is
+              chosen.
+
+              11 of the 54 member photographs in production are `pending` and 9
+              members have nothing else -- they added a picture, nobody can see
+              it, and this screen said nothing about a review existing. The
+              per-photograph status line above is the answer afterwards; this is
+              the answer in advance, which is when somebody is deciding whether
+              to add one at all.
+
+              And the visibility choice, named rather than sprung on them later:
+              a member who would only show their face to a connection should
+              learn that the option exists at the moment they are weighing the
+              upload, not discover it on the privacy screen afterwards.
+            */}
+            <p className="mt-3 text-sm leading-relaxed text-ink-subtle">
+              {t("onboarding.photo.reviewNote")}
+            </p>
+            <p className="mt-3 text-sm leading-relaxed text-ink-subtle">
+              {t("onboarding.photo.visibilityNote")}
+            </p>
+
             {error ? <ErrorMessage className="mt-4">{error}</ErrorMessage> : null}
 
             <PrimaryButton
