@@ -7,6 +7,7 @@ import {
   parseAndroidRelease,
   shouldNotify,
 } from "./version.ts";
+import { distributionChannelFrom } from "../../lib/distribution.ts";
 
 /**
  * The update check, tested where it can be tested.
@@ -145,6 +146,7 @@ const RELEASE = {
 
 const base = {
   platform: "android",
+  channel: "direct" as const,
   installed: "0.1.5",
   release: RELEASE,
   dismissedVersion: null,
@@ -184,6 +186,31 @@ test("a network or parse failure blocks nothing and shows nothing", () => {
 test("iOS is never offered an Android APK", () => {
   assert.equal(shouldNotify({ ...base, platform: "ios" }), false);
   assert.equal(shouldNotify({ ...base, platform: "web" }), false);
+});
+
+test("the Google Play build is never offered an APK", () => {
+  /*
+   * The compliance assertion. Google's Device and Network Abuse policy forbids
+   * an app distributed on Play from updating itself by any mechanism other
+   * than Play's own, and this card offers an APK from eraya.app.
+   *
+   * Everything else about the notice is unchanged, which is the point of
+   * asserting it this way round: the same input that shows the card to a
+   * direct-download member shows nothing in the Play build.
+   */
+  assert.equal(shouldNotify(base), true, "the direct build still sees it");
+  assert.equal(shouldNotify({ ...base, channel: "play" }), false);
+});
+
+test("an unknown channel value is treated as the direct download", () => {
+  // `distributionChannelFrom` collapses anything that is not "play", so a typo
+  // in the build environment cannot silence the only update mechanism the
+  // public download has. Asserted at the source of the value, not here.
+  assert.equal(distributionChannelFrom(undefined), "direct");
+  assert.equal(distributionChannelFrom(""), "direct");
+  assert.equal(distributionChannelFrom("Play"), "direct", "exact match only");
+  assert.equal(distributionChannelFrom("direct"), "direct");
+  assert.equal(distributionChannelFrom("play"), "play");
 });
 
 test("an unknown installed version shows nothing", () => {

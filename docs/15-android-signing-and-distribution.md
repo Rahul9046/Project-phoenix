@@ -174,6 +174,40 @@ apksigner verify --print-certs --verbose app-release.apk
 Required: `Verifies`, v2 **and** v3 true, v1 false, one signer, and certificate
 SHA-256 `dd86912d…81aafd3c`.
 
+## Building the Play upload (AAB)
+
+Not on this machine, deliberately. The upload key lives on EAS and stays there,
+so the bundle Play accepts is built where the key is:
+
+```sh
+cd apps/mobile
+npx eas-cli build --platform android --profile play
+```
+
+The `play` profile is the whole configuration: `app-bundle`, the `production`
+environment for the three `EXPO_PUBLIC_` values the app needs, and
+`EXPO_PUBLIC_DISTRIBUTION=play`. `autoIncrement` is off -- the versionCode comes
+from `app.json` and is chosen by hand, because it has to clear every number
+either channel has used.
+
+`plugins/with-release-signing.js` stands down on EAS (`EAS_BUILD=true`) and the
+release `signingConfig` stays null, so EAS's own keystore signs the bundle and
+nothing falls back to the template key. That is the intended path, not a gap.
+
+Verify the finished artifact before it goes anywhere:
+
+```sh
+keytool -printcert -jarfile <bundle>.aab        # must be a1d8586e…0ff20e13
+```
+
+A bundle showing `dd86912d…81aafd3c` is the **direct-distribution** key and Play
+will refuse it. One showing `CN=Android Debug` must not leave the machine.
+
+Local Gradle builds remain the direct-distribution path and produce APKs:
+`eas build --local` is not available on Windows, and downloading the upload key
+to build here would put the credential that authorises Play submissions onto a
+laptop for no benefit.
+
 ## Reproducing on another authorized machine
 
 1. Install Android SDK with build-tools 36 and NDK 27, and Node 24.

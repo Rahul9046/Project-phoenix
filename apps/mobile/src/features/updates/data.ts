@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 
+import { distributionChannel, distributedThroughPlay } from "@/lib/distribution";
 import { secureSessionStorage } from "@/lib/supabase/secure-storage";
 
 import {
@@ -81,6 +82,17 @@ export async function fetchAndroidRelease(): Promise<AndroidRelease | null> {
   // through the App Store and must never be sent to an APK.
   if (Platform.OS !== "android") return null;
 
+  /*
+   * The Google Play build never asks.
+   *
+   * `shouldNotify` would refuse the answer anyway -- that is where the rule
+   * lives, and where it is proven -- but there is no reason to spend a
+   * member's mobile data on a question whose answer is discarded. Declining
+   * here also means the Play artifact makes no request to `eraya.app` at all,
+   * which is a simpler thing to state about it than "it asks and ignores".
+   */
+  if (distributedThroughPlay) return null;
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
@@ -144,6 +156,7 @@ export async function pendingUpdate(): Promise<AndroidRelease | null> {
 
   return shouldNotify({
     platform: Platform.OS,
+    channel: distributionChannel,
     installed,
     release,
     dismissedVersion,

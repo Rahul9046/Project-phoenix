@@ -350,13 +350,42 @@ pointing at a public Play listing instead.
 
 Current shipped build: **v0.1.9, versionCode 11**, published 2026-12-07 on the
 `android-v0.1.9` release. It is the first build carrying the activity-email
-opt-in and the `session_opened` measurement. `apps/mobile/app.json` agrees with it at this release;
+opt-in and the `session_opened` measurement. **The Google Play closed-testing
+track is a separate line and is behind it** -- see below. `apps/mobile/app.json` agrees with it at this release;
 when it runs ahead it is naming the next build rather than a released one, and
 the website shows the *published* version and says so.
 
-versionCode 6 is consumed by the Google Play closed-testing AAB under the same
-application id, so the direct releases go 5 -> 7. Play requires a strictly
-increasing versionCode per application id and both channels share one.
+Both channels share one application id, so they share one versionCode sequence:
+Play requires it to increase strictly, and it does not care which channel
+consumed a number. versionCode 6 went to the Play closed-testing AAB, which is
+why the direct releases go 5 -> 7; **versionCode 12 (v0.1.10) is the second
+number Play has taken**, so the next direct release is 13.
+
+### The two Android artifacts
+
+The same source, the same `app.eraya.mobile`, built two ways, and the build has
+to know which one it is. `EXPO_PUBLIC_DISTRIBUTION` says so --
+`src/lib/distribution.ts` reads it, `eas.json` declares it per profile, and
+absent means `direct`.
+
+| Channel | Profile | What differs |
+| --- | --- | --- |
+| `direct` | `preview`, or the local Gradle build | shows the "a newer version exists" card |
+| `play` | the `play` EAS profile, `app-bundle` | never shows it, and never fetches `app-version.json` |
+
+The difference is a Play rule, not a preference. Google's Device and Network
+Abuse policy forbids an app distributed on Play from updating or replacing
+itself through anything but Play, and that card hands the member an APK. The
+direct download has no store to update it, so for that channel the same card is
+the only mechanism there is -- which is why this is a channel decision and not
+a `Platform.OS` one. Both artifacts report `android`.
+
+❗ **Metro's transform cache does not key on `EXPO_PUBLIC_*` values.** Exporting
+with the variable changed reuses the previous bundle unless you pass `--clear`,
+so a local check can report the channel you set last rather than the one you
+set. EAS builds start with a cold cache and cannot hit this. Verify at the
+bundle either way: `t("play")` in the Play build, `t(void 0)` in a direct one,
+and the variable's name gone from both.
 
 Version lives in `app.json` (`expo.version`, `expo.android.versionCode`) and
 never in `build.gradle`. `apps/mobile/android/` is gitignored and generated.
