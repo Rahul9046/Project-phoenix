@@ -24,6 +24,8 @@
  * once per version, and can dismiss it.
  */
 
+import type { DistributionChannel } from "@/lib/distribution";
+
 /** The shape served at `https://eraya.app/app-version.json`. */
 export type AndroidRelease = {
   version: string;
@@ -137,10 +139,12 @@ export function parseAndroidRelease(payload: unknown): AndroidRelease | null {
  *   - a version this member already dismissed is not offered again;
  *   - dismissing one version does NOT suppress a later one;
  *   - iOS is never offered an Android APK;
+ *   - the Google Play build is never offered one either;
  *   - not knowing (no release, no installed version) offers nothing.
  */
 export function shouldNotify(input: {
   platform: string;
+  channel: DistributionChannel;
   installed: string | null | undefined;
   release: AndroidRelease | null;
   dismissedVersion: string | null | undefined;
@@ -148,6 +152,21 @@ export function shouldNotify(input: {
   // iOS updates through the App Store. Handing it an APK would be absurd and,
   // on a store build, against the rules.
   if (input.platform !== "android") return false;
+
+  /*
+   * The Play build updates through Play, and may not update any other way.
+   *
+   * Google's Device and Network Abuse policy forbids an app distributed on
+   * Play from updating or replacing itself through a mechanism other than
+   * Play's own. A card offering an APK from eraya.app is that mechanism, so it
+   * must not render in that artifact -- even though the same card is the only
+   * thing that tells a direct-download member a newer build exists.
+   *
+   * Checked here rather than at the fetch so the rule is one of the things a
+   * release can prove without a device. `data.ts` also declines to make the
+   * network request at all, which is the saving; this is the decision.
+   */
+  if (input.channel === "play") return false;
 
   // No release means the file could not be read, parsed or trusted. Saying
   // nothing is the entire contract for that case.
