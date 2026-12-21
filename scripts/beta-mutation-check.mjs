@@ -1,0 +1,830 @@
+/**
+ * Prove `npm run beta:local` is measuring something.
+ *
+ *   npm run beta:local:mutations
+ *
+ * A green probe is evidence only if a red probe is reachable. This reinstates
+ * the defect each control exists to prevent, one at a time, and requires the
+ * probe to notice -- and to notice by failing the assertion that NAMES the
+ * thing, not merely by failing somewhere. A mutation that breaks registration
+ * outright fails sixty assertions and proves nothing about the rule it broke.
+ *
+ * ❗ Three of these are the reason the file exists, because they are the
+ * defects that would be invisible:
+ *
+ *   * Counting the participants BEFORE taking the row lock. It reads
+ *     identically, passes every static check, and over-admits only when two
+ *     people register in the same instant -- which on an Instagram campaign is
+ *     the normal case, not the edge.
+ *
+ *   * `beta_agreed_terms` returning the campaign's values instead of the
+ *     kinder of the two. The snapshot columns would still be written, still be
+ *     readable, and mean nothing, and the way it would show is somebody being
+ *     told on day fifteen that the requirement is now twenty-one days.
+ *
+ *   * Granting SELECT on `beta_campaigns` rather than on its columns. The
+ *     function still withholds the Play URLs, the page still looks right, and
+ *     PostgREST hands them to anybody who asks. This is not hypothetical: it
+ *     is what the first draft of the migration did, and §2 of the probe is
+ *     what found it.
+ *
+ * Each mutation is applied, graded, and then the real definitions are replayed
+ * from the migration itself. The probe is re-run at the end to prove the
+ * restore worked, because a mutation harness that leaves the database broken
+ * has turned every later run into a lie.
+ */
+
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { isLocalTarget } from "./lib/probe-target.mjs";
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const MIGRATION = path.join(
+  root,
+  "supabase/migrations/20261221100100_beta_rewards_programme.sql",
+);
+
+function die(...lines) {
+  console.error("");
+  for (const line of lines) console.error(line);
+  console.error("");
+  process.exit(2);
+}
+
+function childEnv(extra = {}) {
+  const env = { ...process.env, ...extra };
+  delete env.ERAYA_PROBE_ALLOW_REMOTE;
+  return env;
+}
+
+const npx = process.platform === "win32" ? "npx.cmd" : "npx";
+
+const status = spawnSync(npx, ["supabase", "status", "-o", "env"], {
+  cwd: root,
+  encoding: "utf8",
+  env: childEnv(),
+  shell: process.platform === "win32",
+});
+if (status.status !== 0) die("The local Supabase stack is not running. `npx supabase start`.");
+
+const parsed = {};
+for (const line of (status.stdout ?? "").split(/\r?\n/)) {
+  const m = /^([A-Z_0-9]+)="?([^"]*)"?$/.exec(line.trim());
+  if (m) parsed[m[1]] = m[2];
+}
+const API_URL = parsed.API_URL;
+if (!API_URL) die("Could not read API_URL from `supabase status`.");
+if (!isLocalTarget(API_URL)) {
+  die(`REFUSING: ${API_URL} is not localhost. This file rewrites database functions.`);
+}
+
+console.log(`local stack: ${API_URL}\n`);
+
+function dbContainer() {
+  const ps = spawnSync("docker", ["ps", "--format", "{{.Names}}"], {
+    encoding: "utf8",
+    env: childEnv(),
+  });
+  if (ps.status !== 0) die("Docker is not answering; the local stack cannot be reached.");
+  const name = (ps.stdout ?? "")
+    .split(/\r?\n/)
+    .map((n) => n.trim())
+    .find((n) => n.startsWith("supabase_db_"));
+  if (!name) die("No running supabase_db_* container. `npx supabase start`.");
+  return name;
+}
+
+const CONTAINER = dbContainer();
+
+/**
+ * ❗ Through `psql` inside the container, over stdin.
+ *
+ * `supabase db query --local -f` sends a file as a single prepared statement
+ * and answers `cannot insert multiple commands into a prepared statement`,
+ * which every replay below would hit.
+ */
+function sql(text, label) {
+  const result = spawnSync(
+    "docker",
+    [
+      "exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", "postgres",
+      "-v", "ON_ERROR_STOP=1", "-q",
+    ],
+    { input: text, encoding: "utf8", env: childEnv() },
+  );
+  if (result.status !== 0) {
+    die(`${label} failed to apply:`, (result.stderr || result.stdout || "").trim());
+  }
+}
+
+/**
+ * The real definitions, replayed from the migration itself.
+ *
+ * Sliced at the first function rather than regex-stripped, because everything
+ * above it -- the `create table`s, the check constraints, the indexes -- is
+ * not idempotent and is not what any mutation here touches.
+ *
+ * Two rewrites on the way through, both because Postgres has no
+ * `create ... or replace` for the object in question:
+ *
+ *   `create trigger`  -> `create or replace trigger` (PG14+, and both this
+ *                        stack and production are 17)
+ *   `create policy X` -> preceded by `drop policy if exists X`
+ *
+ * Slicing those out instead would mean a mutation that broke a policy could
+ * never be restored, which is the one thing a restore has to be able to do.
+ */
+const FUNCTIONS_FROM = "create or replace function public.beta_campaigns_refuse_delete";
+
+function restore() {
+  const text = fs.readFileSync(MIGRATION, "utf8");
+  const at = text.indexOf(FUNCTIONS_FROM);
+  if (at === -1) die(`Could not find "${FUNCTIONS_FROM}" in the migration.`);
+
+  const replayable = text
+    .slice(at)
+    .replace(/\ncreate trigger /g, "\ncreate or replace trigger ")
+    .replace(
+      /\ncreate policy "([^"]+)"\s*\n\s*on ([A-Za-z_.]+)/g,
+      (_whole, name, table) =>
+        `\ndrop policy if exists "${name}" on ${table};\ncreate policy "${name}"\n  on ${table}`,
+    );
+
+  sql(replayable, "restore");
+}
+
+/**
+ * Run the probe and return its tally plus the assertions that failed.
+ *
+ * The probe prints `N of M assertions hold.`; a run that prints no tally
+ * crashed, and a crash proves nothing either way. It must never be graded as
+ * a probe that noticed -- `20261204100100` wrote that lesson down.
+ */
+function runProbeOnce() {
+  const result = spawnSync(process.execPath, [path.join(root, "scripts/local-beta.mjs")], {
+    cwd: root,
+    encoding: "utf8",
+    env: childEnv(),
+  });
+  const out = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  const tally = /(\d+) of (\d+) assertions hold\./.exec(out);
+  if (!tally) return { crashed: true, failed: 0, names: [], out };
+
+  const names = [...out.matchAll(/^ {2}FAIL {2}(.+?)(?: {2}--|$)/gm)].map((m) => m[1].trim());
+  return {
+    crashed: false,
+    failed: Number(tally[2]) - Number(tally[1]),
+    names,
+    out,
+  };
+}
+
+/**
+ * One retry when the probe dies without a tally.
+ *
+ * The rule stands -- a crash proves nothing and never counts as noticing.
+ * This only changes how often that verdict is reached on a run where the
+ * control IS being measured: the probe is started sixteen times here, and a
+ * transient local-stack fault at even one percent per start makes an
+ * unreadable verdict likely over a full run. A mutation that genuinely breaks
+ * the probe every time still reports CRASHED, twice, and says why.
+ */
+function runProbe() {
+  const first = runProbeOnce();
+  if (!first.crashed) return first;
+
+  console.log("  note  the probe died without a tally; asking once more");
+  const second = runProbeOnce();
+  if (!second.crashed) return second;
+
+  for (const line of second.out
+    .split(/\r?\n/)
+    .filter((l) => /stopped|Error|REFUS|not running/i.test(l))
+    .slice(0, 3)) {
+    console.log(`        ${line.trim()}`);
+  }
+  return second;
+}
+
+/* ------------------------------------------------------------------------ */
+/* The mutations                                                             */
+/* ------------------------------------------------------------------------ */
+//
+// Each carries the assertions it must break, by name. Matching on the name is
+// the whole point: a mutation that makes the probe fail somewhere else has
+// broken something other than the rule under test, and grading it as a pass
+// would be the harness fooling itself.
+
+const MUTATIONS = [
+  {
+    name: "the participant limit is counted before the row lock is taken",
+    why: "two people registering in the same instant both see a free place, and the campaign over-admits — invisible to every static check and to any test that registers one at a time",
+    expect: [
+      "exactly one of the six is accepted, every time",
+      "❗ the table never holds more rows than the limit allows",
+    ],
+    sql: `
+      create or replace function public.beta_register(
+        p_play_email text, p_android boolean, p_adult boolean,
+        p_india boolean, p_terms_version text)
+      returns uuid language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        c public.beta_campaigns%rowtype;
+        email text := lower(btrim(coalesce(p_play_email, '')));
+        taken integer;
+        new_id uuid;
+        kind public.account_kind;
+        suspended timestamptz;
+      begin
+        if me is null then raise exception 'beta_not_signed_in'; end if;
+        if p_android is not true or p_adult is not true or p_india is not true then
+          raise exception 'beta_confirmations_required';
+        end if;
+        if email !~ '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$' or length(email) > 254 then
+          raise exception 'beta_play_email_invalid';
+        end if;
+        select p.account_kind, p.suspended_at into kind, suspended
+          from public.profiles p where p.id = me;
+        if kind is null then raise exception 'beta_no_profile'; end if;
+        if kind <> 'member' then raise exception 'beta_not_a_member_account'; end if;
+        if suspended is not null then raise exception 'beta_account_suspended'; end if;
+
+        -- ❗ THE MUTATION: read without the lock, count, THEN lock.
+        select * into c from public.beta_campaigns where is_current;
+        if not found then raise exception 'beta_no_campaign'; end if;
+        if public.beta_phase(c.status, c.registration_opens_at, c.registration_closes_at) <> 'open' then
+          raise exception 'beta_registration_not_open';
+        end if;
+        if c.terms_version is distinct from btrim(coalesce(p_terms_version, '')) then
+          raise exception 'beta_terms_version_mismatch';
+        end if;
+        if c.participant_limit is not null then
+          select count(*)::integer into taken from public.beta_participants p
+           where p.campaign_id = c.id and p.withdrawn_at is null;
+          perform 1 from public.beta_campaigns where id = c.id for update;
+          if taken >= c.participant_limit then raise exception 'beta_campaign_full'; end if;
+        end if;
+
+        insert into public.beta_participants (
+          campaign_id, profile_id, play_email,
+          confirmed_android, confirmed_adult, confirmed_play_india,
+          accepted_terms_version,
+          agreed_min_testing_days, agreed_min_interim_days,
+          agreed_final_feedback, agreed_reward_months, agreed_final_deadline)
+        values (c.id, me, email, true, true, true, c.terms_version,
+          c.min_testing_days, c.min_interim_feedback_days,
+          c.final_feedback_required, c.reward_months, c.final_feedback_deadline)
+        returning id into new_id;
+        return new_id;
+      exception
+        when unique_violation then
+          if exists (select 1 from public.beta_participants p
+                      where p.campaign_id = c.id and p.profile_id = me) then
+            raise exception 'beta_already_registered';
+          end if;
+          raise exception 'beta_play_email_taken';
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "agreed terms come from the campaign, so a tightening reaches everybody",
+    why: "the snapshot columns are still written and mean nothing; somebody is told on day fifteen that the requirement is now twenty-one days",
+    expect: [
+      "❗ tightening the testing and feedback requirements reaches nobody already registered",
+      "❗ shortening the reward cannot shorten one already agreed",
+    ],
+    sql: `
+      create or replace function public.beta_agreed_terms(p_participant uuid)
+      returns jsonb language sql stable security definer set search_path = public as $fn$
+        select jsonb_build_object(
+          'min_testing_days', c.min_testing_days,
+          'min_interim_days', c.min_interim_feedback_days,
+          'final_feedback_required', c.final_feedback_required,
+          'reward_months', c.reward_months,
+          'final_deadline', c.final_feedback_deadline)
+        from public.beta_participants p
+        join public.beta_campaigns c on c.id = p.campaign_id
+        where p.id = p_participant;
+      $fn$;`,
+  },
+
+  {
+    name: "agreed terms come from the snapshot alone, so a relaxation reaches nobody",
+    why: "the other half of the promise: an operator who decides seven days is enough cannot give that to the people already testing, and has no way to find out",
+    expect: [
+      "relaxing them reaches everybody, including people who registered earlier",
+      "lengthening it reaches everybody",
+      "dropping the final write-up relaxes it for everybody",
+    ],
+    sql: `
+      create or replace function public.beta_agreed_terms(p_participant uuid)
+      returns jsonb language sql stable security definer set search_path = public as $fn$
+        select jsonb_build_object(
+          'min_testing_days', p.agreed_min_testing_days,
+          'min_interim_days', p.agreed_min_interim_days,
+          'final_feedback_required', p.agreed_final_feedback,
+          'reward_months', p.agreed_reward_months,
+          'final_deadline', p.agreed_final_deadline)
+        from public.beta_participants p
+        where p.id = p_participant;
+      $fn$;`,
+  },
+
+  {
+    name: "the terms version submitted with a registration is not checked",
+    why: "a tab left open across a terms change records an acceptance of words nobody ever saw",
+    expect: ["❗ a stale tab cannot record an acceptance of terms nobody saw"],
+    sql: `
+      create or replace function public.beta_register(
+        p_play_email text, p_android boolean, p_adult boolean,
+        p_india boolean, p_terms_version text)
+      returns uuid language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        c public.beta_campaigns%rowtype;
+        email text := lower(btrim(coalesce(p_play_email, '')));
+        taken integer;
+        new_id uuid;
+        kind public.account_kind;
+        suspended timestamptz;
+      begin
+        if me is null then raise exception 'beta_not_signed_in'; end if;
+        if p_android is not true or p_adult is not true or p_india is not true then
+          raise exception 'beta_confirmations_required';
+        end if;
+        if email !~ '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$' or length(email) > 254 then
+          raise exception 'beta_play_email_invalid';
+        end if;
+        select p.account_kind, p.suspended_at into kind, suspended
+          from public.profiles p where p.id = me;
+        if kind is null then raise exception 'beta_no_profile'; end if;
+        if kind <> 'member' then raise exception 'beta_not_a_member_account'; end if;
+        if suspended is not null then raise exception 'beta_account_suspended'; end if;
+        select * into c from public.beta_campaigns where is_current for update;
+        if not found then raise exception 'beta_no_campaign'; end if;
+        if public.beta_phase(c.status, c.registration_opens_at, c.registration_closes_at) <> 'open' then
+          raise exception 'beta_registration_not_open';
+        end if;
+        -- ❗ THE MUTATION: the terms version is accepted, whatever it says.
+        if c.participant_limit is not null then
+          select count(*)::integer into taken from public.beta_participants p
+           where p.campaign_id = c.id and p.withdrawn_at is null;
+          if taken >= c.participant_limit then raise exception 'beta_campaign_full'; end if;
+        end if;
+        insert into public.beta_participants (
+          campaign_id, profile_id, play_email,
+          confirmed_android, confirmed_adult, confirmed_play_india,
+          accepted_terms_version,
+          agreed_min_testing_days, agreed_min_interim_days,
+          agreed_final_feedback, agreed_reward_months, agreed_final_deadline)
+        values (c.id, me, email, true, true, true, c.terms_version,
+          c.min_testing_days, c.min_interim_feedback_days,
+          c.final_feedback_required, c.reward_months, c.final_feedback_deadline)
+        returning id into new_id;
+        return new_id;
+      exception
+        when unique_violation then
+          if exists (select 1 from public.beta_participants p
+                      where p.campaign_id = c.id and p.profile_id = me) then
+            raise exception 'beta_already_registered';
+          end if;
+          raise exception 'beta_play_email_taken';
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "reporting an install overwrites the testing start date instead of keeping it",
+    why: "a second press of the button restarts somebody's fourteen days, and nothing tells them until the deadline",
+    expect: ["❗ a second install report does not restart the fourteen days"],
+    sql: `
+      create or replace function public.beta_report_step(p_step text)
+      returns jsonb language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        pt public.beta_participants%rowtype;
+        today_ist date := (now() at time zone 'Asia/Kolkata')::date;
+      begin
+        if me is null then raise exception 'beta_not_signed_in'; end if;
+        if p_step not in ('enrolled', 'installed') then raise exception 'beta_unknown_step'; end if;
+        select p.* into pt from public.beta_participants p
+          join public.beta_campaigns c on c.id = p.campaign_id
+         where p.profile_id = me and c.is_current for update of p;
+        if not found then raise exception 'beta_not_registered'; end if;
+        if pt.withdrawn_at is not null then raise exception 'beta_withdrawn'; end if;
+        if p_step = 'enrolled' then
+          update public.beta_participants
+             set enrolment_self_reported_at = coalesce(enrolment_self_reported_at, now())
+           where id = pt.id;
+        else
+          -- ❗ THE MUTATION: no coalesce. Every report restarts the clock.
+          update public.beta_participants
+             set install_self_reported_at = now(),
+                 testing_started_on = today_ist,
+                 testing_start_source = 'self_reported'
+           where id = pt.id;
+        end if;
+        return public.beta_participant_state(pt.id);
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "interim feedback is counted by submission rather than by distinct day",
+    why: "three notes written in one sitting satisfy a three-day requirement, and the requirement stops meaning anything",
+    expect: ["❗ three submissions across two days count as two days, not three"],
+    sql: `
+      create or replace function public.beta_participant_state(p_participant uuid)
+      returns jsonb language plpgsql stable security definer set search_path = public as $fn$
+      declare
+        pt public.beta_participants%rowtype;
+        terms jsonb;
+        today_ist date := (now() at time zone 'Asia/Kolkata')::date;
+        interim_days integer;
+        final_at timestamptz;
+        days_tested integer;
+        testing_done boolean;
+        interim_done boolean;
+        final_done boolean;
+        observed jsonb;
+        reward_row public.beta_rewards%rowtype;
+        ready boolean;
+      begin
+        select * into pt from public.beta_participants where id = p_participant;
+        if not found then return null; end if;
+        terms := public.beta_agreed_terms(p_participant);
+        -- ❗ THE MUTATION: count(*) rather than count(distinct submitted_on).
+        select count(*)::integer into interim_days from public.beta_feedback f
+         where f.participant_id = p_participant and f.kind = 'interim';
+        select f.submitted_at into final_at from public.beta_feedback f
+         where f.participant_id = p_participant and f.kind = 'final' limit 1;
+        days_tested := case when pt.testing_started_on is null then 0
+          else greatest(0, (today_ist - pt.testing_started_on) + 1) end;
+        testing_done := pt.testing_started_on is not null
+          and days_tested >= (terms ->> 'min_testing_days')::integer;
+        interim_done := interim_days >= (terms ->> 'min_interim_days')::integer;
+        final_done := (final_at is not null)
+          or not (terms ->> 'final_feedback_required')::boolean;
+        observed := public.beta_observed_android(pt.profile_id, pt.testing_started_on);
+        select * into reward_row from public.beta_rewards where participant_id = p_participant;
+        ready := pt.withdrawn_at is null and pt.install_self_reported_at is not null
+          and testing_done and interim_done and final_done;
+        return jsonb_build_object(
+          'participant_id', pt.id, 'campaign_id', pt.campaign_id,
+          'registered_at', pt.registered_at, 'play_email', pt.play_email,
+          'withdrawn_at', pt.withdrawn_at, 'terms', terms,
+          'accepted_terms_version', pt.accepted_terms_version,
+          'self_reported', jsonb_build_object('enrolled_at', pt.enrolment_self_reported_at,
+            'installed_at', pt.install_self_reported_at),
+          'administrator', jsonb_build_object('invited_at', pt.invited_at,
+            'enrolment_confirmed_at', pt.enrolment_confirmed_at),
+          'observed', observed,
+          'testing', jsonb_build_object('started_on', pt.testing_started_on,
+            'start_source', pt.testing_start_source, 'days_done', days_tested,
+            'days_needed', (terms ->> 'min_testing_days')::integer, 'complete', testing_done),
+          'feedback', jsonb_build_object('interim_days', interim_days,
+            'interim_needed', (terms ->> 'min_interim_days')::integer,
+            'interim_complete', interim_done,
+            'final_required', (terms ->> 'final_feedback_required')::boolean,
+            'final_at', final_at, 'final_complete', final_done,
+            'final_open', testing_done and final_at is null
+              and now() <= (terms ->> 'final_deadline')::timestamptz,
+            'deadline', (terms ->> 'final_deadline')::timestamptz,
+            'past_deadline', now() > (terms ->> 'final_deadline')::timestamptz),
+          'ready_for_review', ready,
+          'reward', case when reward_row.id is null then
+            jsonb_build_object('status', case when ready then 'awaiting_review' else 'not_yet' end,
+              'months', (terms ->> 'reward_months')::integer)
+            else jsonb_build_object('status', reward_row.status, 'months', reward_row.months,
+              'decided_at', reward_row.decided_at, 'note', reward_row.decision_note,
+              'activated_at', reward_row.activated_at) end);
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "a reward can be approved without the published requirements being met",
+    why: "the criteria everybody was shown stop being the criteria, and the next person who reads them is being told something untrue",
+    expect: ["❗ approving somebody who has not finished is refused against the published criteria"],
+    sql: `
+      create or replace function public.admin_beta_review_reward(
+        p_participant uuid, p_decision text, p_note text default null)
+      returns jsonb language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        pt public.beta_participants%rowtype;
+        state jsonb;
+        r public.beta_rewards%rowtype;
+        note text := nullif(btrim(coalesce(p_note, '')), '');
+      begin
+        if not public.is_moderator() then raise exception 'not_authorised'; end if;
+        if p_decision not in ('approved', 'declined', 'revoked') then
+          raise exception 'beta_unknown_decision';
+        end if;
+        if p_decision in ('declined', 'revoked') and note is null then
+          raise exception 'beta_decision_needs_a_reason';
+        end if;
+        select * into pt from public.beta_participants where id = p_participant;
+        if not found then raise exception 'beta_participant_not_found'; end if;
+        state := public.beta_participant_state(p_participant);
+        -- ❗ THE MUTATION: the readiness gate is gone.
+        insert into public.beta_rewards (participant_id, campaign_id, profile_id, status, months)
+        values (p_participant, pt.campaign_id, pt.profile_id, 'pending',
+                (state -> 'terms' ->> 'reward_months')::integer)
+        on conflict (participant_id) do nothing;
+        select * into r from public.beta_rewards where participant_id = p_participant for update;
+        if r.status = 'activated' then raise exception 'beta_reward_already_activated'; end if;
+        if r.status = p_decision then return to_jsonb(r); end if;
+        if p_decision = 'revoked' and r.status <> 'approved' then
+          raise exception 'beta_nothing_to_revoke';
+        end if;
+        update public.beta_rewards
+           set status = p_decision, decided_at = now(), decided_by = me,
+               decision_note = note,
+               months = (state -> 'terms' ->> 'reward_months')::integer
+         where id = r.id returning * into r;
+        insert into public.beta_events (participant_id, reward_id, campaign_id, event, actor, note)
+        values (p_participant, r.id, pt.campaign_id, 'reward_' || p_decision, me, note);
+        return to_jsonb(r);
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "reward activation ignores the ops_config switch",
+    why: "a complimentary membership can be granted before Premium exists, which is the one thing the brief says must not happen by accident",
+    expect: ["❗ activation is refused while the ops_config switch is false"],
+    sql: `
+      create or replace function public.admin_beta_activate_reward(p_reward uuid)
+      returns jsonb language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        r public.beta_rewards%rowtype;
+        plan_id uuid;
+        sub_id uuid;
+      begin
+        if not public.is_moderator() then raise exception 'not_authorised'; end if;
+        -- ❗ THE MUTATION: no switch is consulted.
+        select * into r from public.beta_rewards where id = p_reward for update;
+        if not found then raise exception 'beta_reward_not_found'; end if;
+        if r.status = 'activated' then return to_jsonb(r); end if;
+        if r.status <> 'approved' then raise exception 'beta_reward_not_approved'; end if;
+        select id into plan_id from public.membership_plans
+         where tier = 'premium' and period_months = r.months and is_active
+         order by sort_order limit 1;
+        if plan_id is null then raise exception 'beta_no_matching_plan'; end if;
+        insert into public.subscriptions
+          (profile_id, plan_id, status, provider, started_at,
+           current_period_start, current_period_end, is_introductory, periods_billed)
+        values (r.profile_id, plan_id, 'active', 'none', now(), now(),
+          now() + make_interval(months => r.months), false, 0)
+        returning id into sub_id;
+        update public.beta_rewards
+           set status = 'activated', activated_at = now(), subscription_id = sub_id
+         where id = r.id returning * into r;
+        insert into public.beta_events (participant_id, reward_id, campaign_id, event, actor, note)
+        values (r.participant_id, r.id, r.campaign_id, 'reward_activated', me, 'mutation');
+        return to_jsonb(r);
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "the campaign grant is table-wide rather than column-level",
+    why: "the Play opt-in address and the operator note become readable by anybody with the anon key, while the page and the function both still look correct — this is the defect the probe actually found",
+    expect: ["❗ and a direct PostgREST select of that column is refused by the column grant"],
+    sql: `
+      grant select on public.beta_campaigns to anon, authenticated;`,
+  },
+
+  {
+    name: "a permissive read policy is added beside the real one on beta_participants",
+    why: "every member can read every other member's Google Play address — the single most private field this feature stores",
+    expect: ["❗ a member cannot read another member's registration or Play address"],
+    sql: `
+      create policy "mutation: anybody reads any registration"
+        on public.beta_participants for select to authenticated using (true);`,
+    restoreSql: `
+      drop policy if exists "mutation: anybody reads any registration" on public.beta_participants;`,
+  },
+
+  {
+    name: "the screenshot bucket is opened to every authenticated reader",
+    why: "a tester's screenshot — which may show their own conversations — becomes signable by any member who learns the path",
+    expect: ["❗ another member cannot sign it"],
+    sql: `
+      create policy "mutation: anybody reads beta screenshots"
+        on storage.objects for select to authenticated
+        using (bucket_id = 'beta-screenshots');`,
+    restoreSql: `
+      drop policy if exists "mutation: anybody reads beta screenshots" on storage.objects;`,
+  },
+
+  {
+    name: "a participant's own deadline is replaced by the campaign's status",
+    why: "closing registration stops the people already in it from finishing — the exact thing promise 2 forbids, and the most natural mistake to make",
+    expect: [
+      "❗ an existing participant can still report enrolment",
+      "❗ and can still submit feedback",
+    ],
+    sql: `
+      create or replace function public.beta_report_step(p_step text)
+      returns jsonb language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        pt public.beta_participants%rowtype;
+        c public.beta_campaigns%rowtype;
+        today_ist date := (now() at time zone 'Asia/Kolkata')::date;
+      begin
+        if me is null then raise exception 'beta_not_signed_in'; end if;
+        if p_step not in ('enrolled', 'installed') then raise exception 'beta_unknown_step'; end if;
+        select * into c from public.beta_campaigns where is_current;
+        select p.* into pt from public.beta_participants p
+         where p.profile_id = me and p.campaign_id = c.id;
+        if not found then raise exception 'beta_not_registered'; end if;
+        -- ❗ THE MUTATION: the campaign's status gates the participant.
+        if public.beta_phase(c.status, c.registration_opens_at, c.registration_closes_at) <> 'open' then
+          raise exception 'beta_registration_not_open';
+        end if;
+        if p_step = 'enrolled' then
+          update public.beta_participants
+             set enrolment_self_reported_at = coalesce(enrolment_self_reported_at, now())
+           where id = pt.id;
+        else
+          update public.beta_participants
+             set install_self_reported_at = coalesce(install_self_reported_at, now()),
+                 testing_started_on = coalesce(testing_started_on, today_ist),
+                 testing_start_source = coalesce(testing_start_source, 'self_reported')
+           where id = pt.id;
+        end if;
+        return public.beta_participant_state(pt.id);
+      end;
+      $fn$;
+
+      -- And the same mistake in the other function a participant needs, because
+      -- somebody making it would make it in both.
+      create or replace function public.beta_submit_feedback(
+        p_kind text, p_category text, p_description text,
+        p_severity text default null, p_screenshot_path text default null)
+      returns uuid language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        pt public.beta_participants%rowtype;
+        c public.beta_campaigns%rowtype;
+        state jsonb;
+        today_ist date := (now() at time zone 'Asia/Kolkata')::date;
+        today_count integer;
+        last_at timestamptz;
+        new_id uuid;
+      begin
+        if me is null then raise exception 'beta_not_signed_in'; end if;
+        if p_kind not in ('interim', 'final') then raise exception 'beta_unknown_feedback_kind'; end if;
+        select * into c from public.beta_campaigns where is_current;
+        select p.* into pt from public.beta_participants p
+         where p.profile_id = me and p.campaign_id = c.id;
+        if not found then raise exception 'beta_not_registered'; end if;
+        if pt.withdrawn_at is not null then raise exception 'beta_withdrawn'; end if;
+        -- ❗ THE MUTATION: the campaign's status gates the participant.
+        if public.beta_phase(c.status, c.registration_opens_at, c.registration_closes_at) <> 'open' then
+          raise exception 'beta_registration_not_open';
+        end if;
+        state := public.beta_participant_state(pt.id);
+        if (state -> 'feedback' ->> 'past_deadline')::boolean then
+          raise exception 'beta_past_deadline';
+        end if;
+        if p_kind = 'final' and not (state -> 'testing' ->> 'complete')::boolean then
+          raise exception 'beta_testing_period_not_finished';
+        end if;
+        select count(*)::integer, max(f.submitted_at) into today_count, last_at
+          from public.beta_feedback f
+         where f.participant_id = pt.id and f.submitted_on = today_ist;
+        if today_count >= 12 then raise exception 'beta_feedback_rate_limited'; end if;
+        if last_at is not null and now() - last_at < interval '20 seconds' then
+          raise exception 'beta_feedback_too_fast';
+        end if;
+        insert into public.beta_feedback
+          (participant_id, kind, category, severity, description, screenshot_path)
+        values (pt.id, p_kind, p_category,
+          nullif(btrim(coalesce(p_severity, '')), ''), btrim(p_description),
+          nullif(btrim(coalesce(p_screenshot_path, '')), ''))
+        returning id into new_id;
+        return new_id;
+      exception
+        when unique_violation then raise exception 'beta_final_already_submitted';
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "the screenshot-ownership trigger is a no-op",
+    why: "a feedback row can point at a file in another member's folder, putting an image its owner never offered in front of a moderator",
+    expect: ["❗ a feedback row cannot point at another member's screenshot"],
+    sql: `
+      create or replace function public.beta_feedback_check_screenshot()
+      returns trigger language plpgsql set search_path = public as $fn$
+      begin
+        return new;
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "the one-final-write-up index is dropped",
+    why: "a considered final report can be overwritten by a hurried one on the deadline, and \"has submitted final feedback\" stops being a single fact",
+    expect: ["❗ and the partial unique index is what makes one final write-up true"],
+    sql: `drop index if exists public.beta_feedback_one_final;`,
+    restoreSql: `
+      create unique index if not exists beta_feedback_one_final
+        on public.beta_feedback (participant_id) where kind = 'final';`,
+  },
+];
+
+/* ------------------------------------------------------------------------ */
+
+console.log("Baseline: the probe with nothing mutated.\n");
+const baseline = runProbe();
+
+if (baseline.crashed) {
+  die("The probe crashed before any mutation. Fix that first — nothing below would mean anything.");
+}
+if (baseline.failed !== 0) {
+  die(
+    `The probe is already failing ${baseline.failed} assertion(s):`,
+    ...baseline.names.map((n) => `  - ${n}`),
+    "",
+    "A mutation check grades a probe against its own baseline. Fix the baseline first.",
+  );
+}
+console.log("  ok    the probe is green before anything is broken\n");
+
+let noticed = 0;
+const missed = [];
+
+for (const mutation of MUTATIONS) {
+  console.log(`\n── ${mutation.name}`);
+  console.log(`   ${mutation.why}`);
+
+  sql(mutation.sql, `mutation "${mutation.name}"`);
+  const result = runProbe();
+  if (process.env.BETA_MUTATION_DEBUG) {
+    for (const line of result.out.split("\n").filter((l) => /burst:/.test(l))) {
+      console.log(`  dbg   ${line.trim()}`);
+    }
+  }
+
+  if (mutation.restoreSql) sql(mutation.restoreSql, `restore after "${mutation.name}"`);
+  restore();
+
+  if (result.crashed) {
+    console.log("  FAIL  the probe CRASHED rather than reporting — that grades as unnoticed");
+    missed.push(mutation.name);
+    continue;
+  }
+
+  /*
+   * Noticed only if the NAMED assertions failed. A mutation that breaks the
+   * probe somewhere else has broken something other than the rule under test,
+   * and counting that as a pass is the harness fooling itself.
+   */
+  const hit = mutation.expect.filter((name) => result.names.includes(name));
+
+  if (hit.length === mutation.expect.length) {
+    noticed += 1;
+    console.log(`  ok    the probe noticed, by name (${hit.length}/${mutation.expect.length})`);
+  } else {
+    missed.push(mutation.name);
+    console.log(
+      `  FAIL  the probe did not fail the assertion that names this (${hit.length}/${mutation.expect.length})`,
+    );
+    for (const name of mutation.expect) {
+      if (!hit.includes(name)) console.log(`        expected to fail: ${name}`);
+    }
+    if (result.names.length > 0) {
+      console.log(`        what did fail: ${result.names.slice(0, 5).join(" | ")}`);
+    }
+  }
+}
+
+console.log("\n── restoring and re-verifying");
+restore();
+const after = runProbe();
+
+if (after.crashed || after.failed !== 0) {
+  console.log(`  FAIL  the probe is not green again after the restore (${after.failed} failing)`);
+  for (const name of after.names) console.log(`        - ${name}`);
+  missed.push("the restore");
+} else {
+  console.log("  ok    the probe is green again, so the restore worked");
+}
+
+console.log(`\n${noticed} of ${MUTATIONS.length} mutations were noticed by name.`);
+if (missed.length > 0) {
+  console.log("\nNot noticed:");
+  for (const name of missed) console.log(`  - ${name}`);
+}
+process.exit(missed.length > 0 ? 1 : 0);

@@ -23,8 +23,13 @@ export const metadata: Metadata = {
  * the rest of Eraya is a single link at the bottom, after the thing they came
  * for.
  *
- * It used to live at `/beta` and be addressed to testers. `/beta` still answers
- * and redirects here, because that address is in circulation.
+ * It used to live at `/beta` and be addressed to testers, and `/beta` answered
+ * with a 308 to here for the same reason — that address is in circulation.
+ *
+ * ❗ As of 2026-12-21 that redirect is gone: `/beta` is the beta testers
+ * programme. Somebody following an old bio link expecting a download now lands
+ * on a testing programme instead, so every state of that page carries a plain
+ * link back here. See `docs/25-beta-programme.md`.
  *
  * ## Why the three steps are on this page and not on the homepage
  *

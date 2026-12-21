@@ -24,7 +24,15 @@ export type LegalSection = {
 };
 
 export type LegalDocument = {
-  id: "privacy" | "terms" | "safety";
+  /*
+   * `beta` is the programme terms, which are a document of the same shape and
+   * not one of the three the site publishes at a fixed address. It is in the
+   * union rather than in a type of its own because the only thing the union
+   * controls is which renderers may be handed the value, and both renderers
+   * handle any `LegalDocument`. `legalDocuments` and `legalRoutes` still list
+   * the three site documents only -- see the note on each in `index.ts`.
+   */
+  id: "privacy" | "terms" | "safety" | "beta";
   title: string;
   /** One or two sentences, shown under the title. */
   lede: string;

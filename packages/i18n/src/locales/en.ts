@@ -1356,6 +1356,258 @@ export const en = {
     },
   },
 
+  /*
+   * The beta testers programme.
+   *
+   * Recruiting copy, which is the hardest register to get right in this
+   * product: it has to be inviting enough that somebody on Instagram taps it
+   * and honest enough that nobody feels tricked three weeks later. So the
+   * reward is stated plainly and so is the fact that Premium does not exist
+   * yet -- `rewardNotYet` is not a disclaimer somebody's lawyer asked for, it
+   * is the one sentence that stops the whole offer being a promise Eraya
+   * cannot currently keep.
+   *
+   * Nothing here asks for a rating, a good review or anything on the Play
+   * Store, and `noReview` says so out loud. Incentivising reviews is against
+   * Google's own policy and it would also produce exactly the testing this
+   * programme does not need.
+   *
+   * The dashboard strings are written around one rule: never claim Eraya
+   * knows something it does not. `evidenceYouSaid`, `evidenceWeConfirmed` and
+   * `evidenceWeSaw` are three different sentences because they are three
+   * different kinds of knowledge, and the migration keeps them in three
+   * different columns for the same reason.
+   */
+  beta: {
+    nav: "Beta programme",
+    pageTitle: "Eraya beta testing programme",
+    pageDescription:
+      "Test the Eraya Android app, tell us what you find, and receive a year of Eraya Premium when it is ready.",
+    eyebrow: "Beta testing",
+
+    noneTitle: "No testing programme is running just now",
+    noneBody:
+      "When the next one opens it will be announced here. Nothing is needed from you in the meantime.",
+    upcomingTitle: "Registration opens on {date}",
+    upcomingBody:
+      "Everything below is what the programme will ask of you. It is published now so you can decide before it opens rather than in a hurry afterwards.",
+    openTitle: "Help us test Eraya, and the first year is on us",
+    openLede:
+      "Eraya is small and new, and the things that are wrong with it are mostly things nobody has told us about yet. Spend a fortnight using the app properly, write down what you find, and the year of Premium is yours.",
+    pausedTitle: "Registration is paused",
+    pausedBody:
+      "We have stopped taking new testers for the moment. Everybody already registered carries on exactly as before — nothing anyone was asked to do has changed.",
+    closedTitle: "Registration has closed",
+    closedBody:
+      "Thank you to everybody who signed up. Everybody already registered carries on exactly as before, and this portal stays open until the programme finishes.",
+
+    rewardTitle: "What you get",
+    rewardBody:
+      "{months} months of Eraya Premium, free, for everybody who finishes the programme.",
+    rewardWhenStarts:
+      "The {months} months begin when Premium is ready and your reward is switched on — not when you register. None of it is spent waiting.",
+    rewardNotYet:
+      "Premium is not on sale yet. We would rather say so plainly than let you assume it is available today.",
+
+    datesTitle: "The dates",
+    datesNote: "All times are Indian Standard Time.",
+    dateOpens: "Registration opens",
+    dateCloses: "Registration closes",
+    dateTestingBy: "Start testing by",
+    dateFinalBy: "Final feedback by",
+
+    eligibilityTitle: "Who can take part",
+    eligibilityAccount:
+      "Anyone with an Eraya account, and anyone who makes one today. Members who have been here from the start are as welcome as somebody who joins this afternoon.",
+    eligibilityAndroid: "An Android phone you can install apps on.",
+    eligibilityAdult: "You are 18 or over.",
+    eligibilityIndia: "Your Google Play account can reach the Indian store.",
+    eligibilityNotAutomatic:
+      "Being an Eraya member already, or having used the app before, does not earn the reward on its own. Everybody completes the same programme.",
+
+    requirementsTitle: "What is being asked",
+    requirementEnrol:
+      "Join the closed test on Google Play with the Google account you give us, and install the app from there.",
+    requirementStay: "Stay in the test for at least {days} days.",
+    requirementInterim:
+      "Write to us on at least {days} different days while you are testing. A sentence is enough; it does not have to be a report.",
+    requirementFinal:
+      "Send one final write-up once your {days} days are up.",
+    requirementGenuine:
+      "Actually use it. Look at profiles, read the screens, try the things you would try if you had just found Eraya yourself.",
+    noReview:
+      "We are not asking for a good review, a rating, or anything at all on the Play Store. Tell us what is wrong — that is the entire point of this.",
+
+    termsTitle: "Programme terms",
+    termsVersion: "Version {version}",
+
+    ctaRegister: "Register for the programme",
+    ctaDashboard: "Open your tester dashboard",
+    ctaSignIn: "Already taking part? Sign in",
+    signedOutNote:
+      "Registering needs an Eraya account. If you do not have one, create it first and come back to this page afterwards.",
+    createAccount: "Create an Eraya account",
+    signIn: "Sign in",
+    downloadNote:
+      "Looking for the ordinary Eraya app rather than the test version?",
+    downloadLink: "Download Eraya for Android",
+    privacyNote:
+      "Nothing about taking part appears on your Eraya profile or is shown to any other member. The Google address you give us is never shown to anybody but us.",
+    spacesLeft: "{count} places left",
+    full: "This programme is full for now.",
+
+    registerTitle: "Register as a tester",
+    registerLede:
+      "Six quick things. Nothing here goes on your profile and nothing is shared with other members.",
+    accountLabel: "Your Eraya account",
+    playEmailLabel: "Your Google Play email address",
+    playEmailHint:
+      "The Google account signed in on your phone, which is often not the address you use for Eraya. Google will only let you into the test with this exact address.",
+    confirmAndroid: "I have an Android phone I can install apps on",
+    confirmAdult: "I am 18 or over",
+    confirmIndia: "My Google Play account works with the Indian store",
+    confirmTerms: "I have read and accept the programme terms",
+    registerSubmit: "Register",
+    registerBack: "Back to the programme",
+    registerNeedAccountTitle: "You will need an Eraya account first",
+    registerNeedAccountBody:
+      "Registering links the programme to your account, so that the reward has somewhere to go. Creating one takes a minute, and you can come straight back here afterwards.",
+
+    dashTitle: "Your tester dashboard",
+    dashLede: "Everything about the programme is here. You never need to message anybody to take part.",
+    dashRegisteredOn: "Registered on {date}",
+    dashPlayEmail: "Invitation going to {email}",
+    dashDeadline: "Final feedback is due by {date}",
+    dashPastDeadline:
+      "The deadline for this programme has passed. Thank you for taking part — nothing more is needed from you.",
+
+    stepsTitle: "What to do",
+    stepWaitTitle: "Wait for your invitation",
+    stepWaitBody:
+      "We add tester addresses to Google Play by hand, usually within a day or two. This page will change when yours has been added, so there is nothing to chase.",
+    stepOptInTitle: "Join the test on Google Play",
+    stepOptInBody:
+      "Open the link below on the phone signed in to the Google account you gave us, and accept. If Google says you are not on the list, your invitation has not reached it yet.",
+    stepOptInCta: "Open the Google Play opt-in page",
+    stepInstallTitle: "Install the app from Google Play",
+    stepInstallBody:
+      "It can take Google a few minutes to show you the test version after you join. If the store still shows nothing, try again a little later.",
+    stepInstallCta: "Open Eraya on Google Play",
+    stepUninstallTitle: "If you installed Eraya from this website",
+    stepUninstallBody:
+      "Uninstall that copy first. The website version and the Google Play version are signed with different certificates, so Android will not install one over the other.",
+    stepUninstallSafe:
+      "Your account is on Eraya's servers and not on the phone. Sign in with the same email, Google or Facebook and everything — your profile, your photographs, your conversations — is exactly where you left it.",
+    stepTestTitle: "Use it for {days} days",
+    stepTestBody:
+      "Open it most days and use it as you would if it were just an app you had found. The things worth reporting tend to turn up on day six, not day one.",
+    stepFeedbackTitle: "Write to us as you go",
+    stepFeedbackBody:
+      "On at least {days} different days. Anything at all: something broken, something confusing, something you expected and could not find.",
+    stepFinalTitle: "Send the final write-up",
+    stepFinalBody:
+      "Once your {days} days of testing are complete, this unlocks and you can send your last piece of feedback.",
+
+    markEnrolled: "I have joined the test on Google Play",
+    markInstalled: "I have installed the app from Google Play",
+    marked: "Recorded. Thank you.",
+
+    progressTitle: "Where you are",
+    progressTesting: "Day {done} of {needed}",
+    progressTestingNotStarted: "Not started yet",
+    progressInterim: "{done} of {needed} feedback days",
+    progressFinal: "Final write-up",
+    progressDone: "Done",
+    progressWaiting: "Waiting",
+
+    evidenceTitle: "What we know, and how",
+    evidenceYouSaid: "You told us",
+    evidenceWeConfirmed: "We confirmed this",
+    evidenceWeSaw: "We have seen the app open on {days} days",
+    evidenceWeSawNone: "We have not seen the app open yet",
+    evidenceNotYet: "Not yet",
+    evidenceCannotCheck:
+      "Eraya cannot see Google Play. We cannot check by ourselves whether you are still in the test, so we go by what you tell us and by a moderator looking at the Console. Please stay in the test until the programme ends.",
+
+    feedbackTitle: "Send feedback",
+    feedbackLede:
+      "Short is fine. One thing per message is easier for us to act on than a long list.",
+    feedbackKindInterim: "Feedback while testing",
+    feedbackKindFinal: "Final write-up",
+    feedbackCategory: "What is this about?",
+    feedbackSeverity: "How bad is it?",
+    feedbackSeverityNone: "Not a problem, just something to say",
+    feedbackDescription: "What happened?",
+    feedbackDescriptionHint:
+      "What you were doing, what you expected, and what happened instead.",
+    feedbackScreenshot: "Add a screenshot (optional)",
+    feedbackScreenshotWarning:
+      "Please do not include another member's name, photograph, phone number or your conversations with them. Blur or crop anything of theirs before you upload it.",
+    feedbackSubmit: "Send",
+    feedbackSent: "Sent. Thank you — this is exactly what helps.",
+    feedbackFinalLocked:
+      "The final write-up unlocks once your {days} days of testing are complete.",
+
+    categoryInstallLogin: "Installing and signing in",
+    categoryOnboarding: "Setting up your profile",
+    categoryProfile: "Managing your profile",
+    categoryDiscovery: "Who you are shown",
+    categoryPhotoPrivacy: "Photographs and privacy",
+    categoryMessaging: "Messages",
+    categoryNotifications: "Notifications and email",
+    categorySafetyReporting: "Safety, blocking and reporting",
+    categoryPerformance: "Speed and crashes",
+    categoryOther: "Something else",
+
+    severityBlocker: "I could not carry on at all",
+    severityMajor: "Something important did not work",
+    severityMinor: "A small problem",
+    severityCosmetic: "It just looks wrong",
+
+    historyTitle: "What you have sent",
+    historyEmpty: "Nothing yet. The form above is the whole of it.",
+    historyReply: "Eraya replied",
+    historyNoReply: "No reply yet. We read everything, and not everything needs one.",
+    historyScreenshot: "Screenshot attached",
+
+    announcementsTitle: "Announcements",
+    announcementsEmpty: "Nothing announced yet.",
+
+    rewardStatusTitle: "Your reward",
+    rewardNotYetEligible:
+      "Finish the steps above and your reward goes to a moderator to approve.",
+    rewardAwaitingReview:
+      "Everything is done. Your reward is waiting to be looked at — we will not forget it.",
+    rewardApproved:
+      "Approved. {months} months of Premium are yours, and they will start the day Premium opens and your reward is switched on.",
+    rewardDeclined: "This reward was not approved.",
+    rewardActivated: "Your {months} months of Premium are live.",
+    rewardRevoked: "This reward was withdrawn.",
+    rewardReason: "Reason given: {reason}",
+
+    errorNotSignedIn: "Please sign in and try again.",
+    errorNotOpen: "Registration is not open just now.",
+    errorAlreadyRegistered: "You are already registered for this programme.",
+    errorPlayEmailTaken:
+      "That Google address is already registered by another account. Each Google account can take part once.",
+    errorPlayEmailInvalid: "That does not look like an email address.",
+    errorConfirmations: "Please confirm all four before registering.",
+    errorFull: "This programme is full for now.",
+    errorNotRegistered: "You are not registered for this programme.",
+    errorSuspended: "This account cannot take part at the moment.",
+    errorTermsChanged:
+      "The programme terms have changed since this page loaded. Please reload and read them again before accepting.",
+    errorTooFast: "Please wait a moment before sending another.",
+    errorRateLimited: "That is as much as can be sent today. Please carry on tomorrow.",
+    errorPastDeadline: "The deadline for this programme has passed.",
+    errorTestingNotFinished:
+      "The final write-up unlocks once your testing days are complete.",
+    errorFinalAlready: "You have already sent your final write-up.",
+    errorScreenshotUpload:
+      "That image could not be uploaded. Your feedback has not been sent — please try again, or send it without the screenshot.",
+    errorGeneric: "That did not go through. Nothing has changed — please try again.",
+  },
+
   membership: {
     addsSecondChancesTitle: "More second chances",
     addsSecondChancesBody: "Bring back more of the people you passed on by mistake.",

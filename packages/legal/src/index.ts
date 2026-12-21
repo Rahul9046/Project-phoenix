@@ -21,10 +21,26 @@
 import { privacyPolicy } from "./privacy";
 import { termsOfService } from "./terms";
 import { communityGuidelines } from "./safety";
+import {
+  betaProgrammeTerms,
+  BETA_TERMS_EFFECTIVE_DATE,
+  BETA_TERMS_VERSION,
+} from "./beta";
 import type { LegalDocument } from "./types";
 
 export type { LegalBlock, LegalDocument, LegalSection } from "./types";
 export { privacyPolicy, termsOfService, communityGuidelines };
+
+/**
+ * The beta testers programme terms.
+ *
+ * Deliberately NOT in `legalDocuments` and NOT in `legalRoutes`. Those two are
+ * "the documents the site publishes at a fixed address", which the sitemap,
+ * the footer and the mobile app's legal screen all walk; this one belongs to a
+ * campaign, is rendered inside `/beta`, and would otherwise turn up in a
+ * footer long after the campaign it describes had finished.
+ */
+export { betaProgrammeTerms, BETA_TERMS_EFFECTIVE_DATE, BETA_TERMS_VERSION };
 
 /**
  * The version a member is recorded as having accepted.
@@ -33,10 +49,10 @@ export { privacyPolicy, termsOfService, communityGuidelines };
  * asks is "which wording was in front of them at the time". Bump it when the
  * substance changes -- not for a typo.
  */
-export const LEGAL_VERSION = "2026-12-06";
+export const LEGAL_VERSION = "2026-12-21";
 
 /** Shown on each document, and the date the current wording took effect. */
-export const LEGAL_EFFECTIVE_DATE = "6 December 2026";
+export const LEGAL_EFFECTIVE_DATE = "21 December 2026";
 
 /*
  * ❗ BUMPING THIS ASKS NOBODY TO ACCEPT AGAIN, and it is worth being plain
@@ -48,12 +64,15 @@ export const LEGAL_EFFECTIVE_DATE = "6 December 2026";
  * describes what a NEW member sees.
  *
  * That is the right answer for this particular amendment and would not be for
- * every one. What changed is who Eraya admits and one new preference a member
- * may set. No existing member's obligations changed, nothing they agreed to was
- * withdrawn, and the eligibility expansion cannot reach them at all unless they
- * choose it -- the preference defaults to "not asked", which is treated as no.
- * So there is nothing here a member needs to agree to in order for their
- * account to carry on exactly as it did.
+ * every one. What changed on 2026-12-06 is who Eraya admits and one new
+ * preference a member may set; what changed on 2026-12-21 is a paragraph in
+ * the Privacy Policy describing what the beta testers programme collects. No
+ * existing member's obligations changed, nothing they agreed to was withdrawn,
+ * the eligibility expansion cannot reach them unless they choose it, and the
+ * beta programme collects nothing at all from somebody who does not join it --
+ * and anybody who does accepts `betaProgrammeTerms` separately, which says the
+ * same things at length. So there is nothing here a member needs to agree to
+ * in order for their account to carry on exactly as it did.
  *
  * If a later amendment DOES change what members are agreeing to, bumping this
  * is not enough and nobody should assume it is: a notice to members is a
