@@ -103,6 +103,18 @@ export const privacyPolicy: LegalDocument = {
         },
         {
           kind: "subheading",
+          text: "If you join a beta testing programme",
+        },
+        {
+          kind: "paragraph",
+          text: "Taking part is optional and has its own terms, which you accept separately. If you do take part we also collect the Google Play email address you give us so that you can be added to the tester list, your confirmations that you are 18 or over and can reach the Indian Play store, the feedback you send us and any screenshot you attach to it, and the dates of each of those.",
+        },
+        {
+          kind: "paragraph",
+          text: "None of it appears on your profile or is shown to any other member. Your Google Play address is read only by us, for adding you to the tester list. Deleting your Eraya account deletes all of it, in the same way as everything else described below.",
+        },
+        {
+          kind: "subheading",
           text: "Technical and operational records",
         },
         {

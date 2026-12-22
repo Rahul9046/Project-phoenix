@@ -456,6 +456,27 @@ const PUBLIC_ROUTES = [
   "/child-safety",
   "/delete-account",
   "/contact",
+  /*
+   * The beta programme's recruiting page.
+   *
+   * ❗ What this checks depends on what the database says, and both answers
+   * are worth having. With no campaign -- which is every environment until
+   * `20261221100100` is applied and a moderator opens one -- it renders the
+   * "nothing running" state, which is three translated sentences and a link.
+   * With a campaign open it renders the whole recruiting page. Either way the
+   * strings come from `beta.*` in all six languages, which is what this
+   * probe exists to watch.
+   *
+   * ❗ `/beta-testers`, not `/beta`. The programme was moved on 2026-12-21
+   * so that `/beta` could go back to being a 308 to `/download` — that
+   * address is in Instagram bios and messages nobody can edit, and a redirect
+   * has no copy for this probe to read anyway.
+   *
+   * The programme TERMS inside it are English only, like the other three
+   * legal documents, and the probe treats English inside a legal block as
+   * noted rather than failed for exactly that reason.
+   */
+  "/beta-testers",
   "/login",
   "/signup",
 ];

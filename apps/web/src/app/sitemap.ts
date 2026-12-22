@@ -27,9 +27,16 @@ import { site } from "@/features/marketing/content";
 const publicPaths = [
   "", // the landing page
   /*
-   * The Android download, which an Instagram link points straight at. `/beta`
-   * is the address it used to have and is deliberately absent: it 308s here, and
-   * a redirect is not a page to list.
+   * The Android download, which an Instagram link points straight at.
+   *
+   * `/beta` is the address it used to have and still 308s here, so it is
+   * absent because a redirect is not a page to index.
+   *
+   * `/beta-testers` — the beta testers programme, a real page with its own
+   * content in six languages — is absent for a different reason. It is a
+   * CAMPAIGN page with an end date, and this file is a written list of pages
+   * Eraya would be glad to have found months from now. The Instagram
+   * campaign points people at it directly, which is what it is for.
    */
   "/download",
   "/pricing",

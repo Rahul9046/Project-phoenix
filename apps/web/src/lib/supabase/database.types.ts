@@ -1218,6 +1218,191 @@ export type Database = {
           unread_conversations: number
         }[]
       }
+      admin_beta_activate_reward: { Args: { p_reward: string }; Returns: Json }
+      admin_beta_announce: {
+        Args: { p_body: string; p_publish?: boolean; p_title: string }
+        Returns: string
+      }
+      admin_beta_announcements: {
+        Args: never
+        Returns: {
+          body: string
+          created_at: string
+          id: string
+          published_at: string
+          title: string
+        }[]
+      }
+      admin_beta_record_play_optin_count: {
+        Args: { p_count?: number | null }
+        Returns: Json
+      }
+      admin_beta_review_evidence: {
+        Args: { p_participants: string[]; p_reviewed?: boolean }
+        Returns: number
+      }
+      admin_beta_feedback: {
+        Args: {
+          p_filter?: string
+          p_limit?: number
+          p_offset?: number
+          p_search?: string
+        }
+        Returns: {
+          admin_response: string
+          category: string
+          description: string
+          first_name: string
+          id: string
+          kind: string
+          participant_id: string
+          profile_id: string
+          responded_at: string
+          screenshot_path: string
+          severity: string
+          submitted_at: string
+          submitted_on: string
+          total_count: number
+        }[]
+      }
+      admin_beta_mark_invited: {
+        Args: { p_invited?: boolean; p_participants: string[] }
+        Returns: number
+      }
+      admin_beta_overview: { Args: never; Returns: Json }
+      admin_beta_participants: {
+        Args: {
+          p_filter?: string
+          p_limit?: number
+          p_offset?: number
+          p_search?: string
+          p_source?: string
+        }
+        Returns: {
+          account_created_at: string
+          admin_note: string
+          enrolment_self_reported_at: string
+          evidence_reviewed_at: string
+          first_name: string
+          id: string
+          install_self_reported_at: string
+          invited_at: string
+          play_email: string
+          profile_id: string
+          recruitment_source: string
+          registered_at: string
+          state: Json
+          testing_start_source: string
+          testing_started_on: string
+          total_count: number
+          withdrawn_at: string
+          withdrawn_source: string
+        }[]
+      }
+      admin_beta_play_emails: {
+        Args: { p_only_uninvited?: boolean }
+        Returns: {
+          invited_at: string
+          play_email: string
+          registered_at: string
+        }[]
+      }
+      admin_beta_respond: {
+        Args: { p_feedback: string; p_response: string }
+        Returns: undefined
+      }
+      admin_beta_review_reward: {
+        Args: { p_decision: string; p_note?: string; p_participant: string }
+        Returns: Json
+      }
+      admin_beta_set_announcement_published: {
+        Args: { p_announcement: string; p_published: boolean }
+        Returns: undefined
+      }
+      admin_beta_set_note: {
+        Args: { p_note: string; p_participant: string }
+        Returns: undefined
+      }
+      admin_beta_set_status: { Args: { p_status: string }; Returns: Json }
+      admin_beta_set_withdrawn: {
+        Args: { p_note?: string; p_participant: string; p_withdrawn: boolean }
+        Returns: Json
+      }
+      admin_beta_set_testing_start: {
+        Args: { p_date: string; p_note?: string; p_participant: string }
+        Returns: Json
+      }
+      admin_beta_update_campaign: { Args: { p_patch: Json }; Returns: Json }
+      beta_my_announcements: {
+        Args: never
+        Returns: {
+          body: string
+          id: string
+          published_at: string
+          title: string
+        }[]
+      }
+      beta_my_feedback: {
+        Args: never
+        Returns: {
+          admin_response: string
+          category: string
+          description: string
+          id: string
+          kind: string
+          responded_at: string
+          screenshot_path: string
+          severity: string
+          submitted_at: string
+          submitted_on: string
+        }[]
+      }
+      beta_my_status: { Args: never; Returns: Json }
+      beta_public_campaign: {
+        Args: never
+        Returns: {
+          description: string
+          final_feedback_deadline: string
+          final_feedback_required: boolean
+          id: string
+          min_interim_feedback_days: number
+          min_testing_days: number
+          name: string
+          participant_limit: number
+          phase: string
+          registration_closes_at: string
+          registration_opens_at: string
+          reward_months: number
+          slug: string
+          spaces_left: number
+          status: string
+          terms_version: string
+          testing_start_deadline: string
+        }[]
+      }
+      beta_register: {
+        Args: {
+          p_adult: boolean
+          p_android: boolean
+          p_india: boolean
+          p_play_email: string
+          p_source?: string
+          p_terms_version: string
+        }
+        Returns: string
+      }
+      beta_report_step: { Args: { p_step: string }; Returns: Json }
+      beta_withdraw: { Args: { p_confirm?: boolean }; Returns: Json }
+      beta_submit_feedback: {
+        Args: {
+          p_category: string
+          p_description: string
+          p_kind: string
+          p_screenshot_path?: string
+          p_severity?: string
+        }
+        Returns: string
+      }
       admin_dismiss_report: {
         Args: { p_note?: string; p_report: string }
         Returns: undefined

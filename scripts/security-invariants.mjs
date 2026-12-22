@@ -80,19 +80,45 @@ const flat = (s) => s.replace(/\s+/g, " ").trim();
  *
  * Last, not first: a migration may drop and recreate a policy, and the earlier
  * body is then of historical interest only.
+ *
+ * ❗ `matching` is not optional for `storage.objects`, and the reason is a
+ * regression this file actually suffered rather than a hypothetical one.
+ *
+ * Every policy on that table lives in one namespace whatever bucket it is
+ * about. On 2026-12-21 the beta programme added four of them for the
+ * `beta-screenshots` bucket, and because this function keeps the LAST match,
+ * every photograph assertion below silently began reading
+ * "Moderators read beta screenshots" instead of
+ * "Members read approved photos of people they may see" — six checks failing
+ * at once and describing a policy nobody had touched.
+ *
+ * The header of this file warns that a passing check here only means the
+ * structure is right. This is the other half of that warning: a FAILING check
+ * can also be about the wrong structure. So a caller that reasons about one
+ * bucket says which, and the filter is applied to the policy body.
  */
-function policy(table, command) {
+function policy(table, command, matching = null) {
   let found = null;
   for (const { file, text } of sql) {
     for (const statement of statementsStartingWith(text, "create policy")) {
       const t = flat(statement);
       if (!t.includes(`on ${table}`)) continue;
       if (!new RegExp(`for ${command}\\b`).test(t) && !/ for all\b/.test(t)) continue;
+      if (matching && !matching.test(t)) continue;
       found = { file, text: t };
     }
   }
   return found;
 }
+
+/**
+ * Policies about the photographs bucket, and never about any other.
+ *
+ * Both buckets' policies are keyed on `bucket_id`, so the literal is the one
+ * thing that reliably separates them — a policy name can be reworded and the
+ * file it lives in can be superseded.
+ */
+const PHOTOS_BUCKET = /bucket_id = 'profile-photos'/;
 
 /**
  * Whole SQL statements beginning with a keyword, however long they are.
@@ -434,8 +460,8 @@ section("A photograph belongs to the folder it sits in");
 // trusting the caller to ask only about their own files.
 
 {
-  const del = policy("storage.objects", "delete");
-  const upd = policy("storage.objects", "update");
+  const del = policy("storage.objects", "delete", PHOTOS_BUCKET);
+  const upd = policy("storage.objects", "update", PHOTOS_BUCKET);
 
   check("storage.objects has a delete policy", del !== null);
 
@@ -480,7 +506,7 @@ section("A photograph is withheld when its owner said to withhold it");
   const unlocked = fn("photos_are_unlocked");
   const forMe = fn("photos_unlocked_for_me");
   const withheld = fn("photos_withheld");
-  const read = policy("storage.objects", "select");
+  const read = policy("storage.objects", "select", PHOTOS_BUCKET);
 
   check("photos_are_unlocked() is defined", unlocked !== null);
   check("photos_unlocked_for_me() is defined", forMe !== null);

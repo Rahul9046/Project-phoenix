@@ -154,8 +154,24 @@ for (const file of ["eraya.apk", "eraya-beta.apk"]) {
   );
 }
 {
+  /*
+   * ❗ This assertion was briefly WRONG and nothing was running it.
+   *
+   * The beta rewards programme took `/beta` for its campaign portal, which
+   * made this fail — unnoticed, because `positioning:probe` was not among
+   * the suites that milestone re-ran. The programme moved to
+   * `/beta-testers` on the same day and the redirect is back; the second
+   * assertion below is here so that a portal at this address can never again
+   * pass for a redirect because somebody only checked the status code.
+   */
   const { res } = await get("/beta");
+  const loc = res.headers.get("location") ?? "";
   ok(res.status >= 300 && res.status < 400, `/beta still redirects (${res.status})`);
+  ok(
+    /\/download$/.test(loc),
+    "/beta redirects to /download, not to a campaign page",
+    loc.slice(0, 70) || "(no Location header)",
+  );
 }
 
 /* ---- 5. the page a new account actually starts on ---- */

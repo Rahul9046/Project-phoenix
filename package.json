@@ -69,6 +69,8 @@
     "engagement:invariants:mutations": "node --no-warnings scripts/engagement-mutation-check.mjs",
     "engagement:local": "node scripts/local-engagement.mjs",
     "digest:local": "node scripts/local-digest.mjs",
-    "digest:serve": "node scripts/digest-function-probe.mjs"
+    "digest:serve": "node scripts/digest-function-probe.mjs",
+    "beta:local": "node scripts/local-beta.mjs",
+    "beta:local:mutations": "node --no-warnings scripts/beta-mutation-check.mjs"
   }
 }

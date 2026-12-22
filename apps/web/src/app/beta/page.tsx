@@ -17,6 +17,21 @@ import { permanentRedirect } from "next/navigation";
  *
  * It is no longer in the sitemap or in `seo-probe`'s public list. A redirect is
  * not a page to be indexed, and `/download` is listed in its place.
+ *
+ * ---------------------------------------------------------------------------
+ * ❗ This address does NOT host the beta testers programme
+ * ---------------------------------------------------------------------------
+ * The first draft of the rewards programme took this address for the campaign
+ * portal, on the reasoning that `/beta` is what a testing programme would
+ * naturally be called. It is also what thousands of download links already
+ * mean, and nothing can go back and edit them -- so everybody following an
+ * Instagram bio for the app would have landed on a fourteen-day testing
+ * commitment instead.
+ *
+ * The portal lives at `/beta-testers` and registration at
+ * `/beta-testers/register`. This redirect is the older promise and it keeps
+ * priority: a name is cheap, and an address the site has already promised is
+ * not.
  */
 export default function BetaPage() {
   permanentRedirect("/download");
