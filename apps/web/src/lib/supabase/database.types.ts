@@ -1233,8 +1233,12 @@ export type Database = {
           title: string
         }[]
       }
-      admin_beta_confirm_enrolment: {
-        Args: { p_confirmed?: boolean; p_participants: string[] }
+      admin_beta_record_play_optin_count: {
+        Args: { p_count?: number | null }
+        Returns: Json
+      }
+      admin_beta_review_evidence: {
+        Args: { p_participants: string[]; p_reviewed?: boolean }
         Returns: number
       }
       admin_beta_feedback: {
@@ -1272,23 +1276,27 @@ export type Database = {
           p_limit?: number
           p_offset?: number
           p_search?: string
+          p_source?: string
         }
         Returns: {
+          account_created_at: string
           admin_note: string
-          enrolment_confirmed_at: string
           enrolment_self_reported_at: string
+          evidence_reviewed_at: string
           first_name: string
           id: string
           install_self_reported_at: string
           invited_at: string
           play_email: string
           profile_id: string
+          recruitment_source: string
           registered_at: string
           state: Json
           testing_start_source: string
           testing_started_on: string
           total_count: number
           withdrawn_at: string
+          withdrawn_source: string
         }[]
       }
       admin_beta_play_emails: {
@@ -1316,6 +1324,10 @@ export type Database = {
         Returns: undefined
       }
       admin_beta_set_status: { Args: { p_status: string }; Returns: Json }
+      admin_beta_set_withdrawn: {
+        Args: { p_note?: string; p_participant: string; p_withdrawn: boolean }
+        Returns: Json
+      }
       admin_beta_set_testing_start: {
         Args: { p_date: string; p_note?: string; p_participant: string }
         Returns: Json
@@ -1374,11 +1386,13 @@ export type Database = {
           p_android: boolean
           p_india: boolean
           p_play_email: string
+          p_source?: string
           p_terms_version: string
         }
         Returns: string
       }
       beta_report_step: { Args: { p_step: string }; Returns: Json }
+      beta_withdraw: { Args: { p_confirm?: boolean }; Returns: Json }
       beta_submit_feedback: {
         Args: {
           p_category: string

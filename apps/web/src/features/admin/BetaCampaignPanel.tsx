@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import {
+  recordPlayOptInCount,
   setCampaignStatus,
   updateCampaign,
 } from "@/features/admin/beta-actions";
@@ -31,10 +32,27 @@ import type { AdminCampaign } from "@/features/admin/beta-data";
  * each other's work.
  *
  * ---------------------------------------------------------------------------
- * Opening registration is a separate button with a confirmation
+ * Opening registration is a separate button, confirmed, and refusable
  * ---------------------------------------------------------------------------
  * It is the one control here that changes what the public sees and starts
- * taking real registrations. It is not part of Save, and it asks first.
+ * taking real registrations. It is not part of Save, it asks first, and it is
+ * disabled outright while `beta_open_blockers` has anything to say — both
+ * Play URLs set, a window a last-day registrant can actually finish in, and a
+ * registration period that has not already passed.
+ *
+ * The button being disabled is the courtesy. `admin_beta_set_status`
+ * re-checks all of it inside the campaign's row lock, so a save that cleared
+ * a Play URL a moment ago cannot be raced past it.
+ *
+ * ---------------------------------------------------------------------------
+ * The Play opt-in count is typed in, and is the only Console figure there is
+ * ---------------------------------------------------------------------------
+ * Google asks for twelve testers opted in continuously for fourteen days
+ * before production access. The Console reports that as a COUNT under
+ * Testing → Closed testing → Testers; it does not say which addresses they
+ * are, and there is no API here to ask. So a moderator reads the number and
+ * types it, and it is stored with the moment it was read — because it is a
+ * reading of somebody else's page and is stale the instant it is saved.
  */
 
 /** A stored instant, as the `datetime-local` value an IST clock would show. */
@@ -73,11 +91,23 @@ const STATUS_LABEL: Record<AdminCampaign["status"], string> = {
   closed: "Closed — nobody new; everybody already in carries on",
 };
 
-export function BetaCampaignPanel({ campaign }: { campaign: AdminCampaign }) {
+export function BetaCampaignPanel({
+  campaign,
+  openBlockers,
+}: {
+  campaign: AdminCampaign;
+  /** From `beta_open_blockers`. Non-empty disables Open. */
+  openBlockers: string[];
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [optInCount, setOptInCount] = useState(
+    campaign.playOptInCount === null ? "" : String(campaign.playOptInCount),
+  );
+
+  const cannotOpen = openBlockers.length > 0;
 
   const [form, setForm] = useState({
     name: campaign.name,
@@ -166,6 +196,28 @@ export function BetaCampaignPanel({ campaign }: { campaign: AdminCampaign }) {
     });
   }
 
+  function saveOptInCount() {
+    const trimmed = optInCount.trim();
+    const value = trimmed === "" ? null : Number(trimmed);
+
+    if (value !== null && (!Number.isInteger(value) || value < 0)) {
+      setError("That is not a whole number of testers.");
+      return;
+    }
+
+    setMessage(null);
+    setError(null);
+    startTransition(async () => {
+      const result = await recordPlayOptInCount(value);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      setMessage("Tester count recorded.");
+      router.refresh();
+    });
+  }
+
   function changeStatus(status: AdminCampaign["status"]) {
     const warning =
       status === "open"
@@ -213,7 +265,21 @@ export function BetaCampaignPanel({ campaign }: { campaign: AdminCampaign }) {
           <button
             key={status}
             type="button"
-            disabled={pending || status === campaign.status}
+            /*
+              ❗ Only "open" is gated. Pausing and closing are never blocked:
+              stopping must always be possible, whatever state the
+              configuration is in.
+            */
+            disabled={
+              pending ||
+              status === campaign.status ||
+              (status === "open" && cannotOpen)
+            }
+            title={
+              status === "open" && cannotOpen
+                ? "Settle the outstanding items above before opening registration."
+                : undefined
+            }
             onClick={() => changeStatus(status)}
             className={`rounded-full px-4 py-2 text-label transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               status === campaign.status
@@ -237,7 +303,7 @@ export function BetaCampaignPanel({ campaign }: { campaign: AdminCampaign }) {
         </label>
 
         <label className="sm:col-span-2">
-          <span className={label}>Description (shown on /beta)</span>
+          <span className={label}>Description (shown on /beta-testers)</span>
           <textarea
             rows={3}
             className={field}
@@ -400,6 +466,58 @@ export function BetaCampaignPanel({ campaign }: { campaign: AdminCampaign }) {
       >
         Save changes
       </button>
+
+      {/*
+        Separate from Save, and deliberately below it. It is not campaign
+        configuration — it is an observation about Google's Console on a
+        particular morning, and bundling it into the patch would make a typo
+        in the description re-stamp the timestamp on it.
+      */}
+      <div className="mt-8 rounded-xl border border-line bg-sand px-4 py-4">
+        <p className="text-meta uppercase tracking-wide text-ink-subtle">
+          Play Console: opted-in testers
+        </p>
+        <p className="mt-2 text-[0.9rem] leading-relaxed text-ink-muted">
+          The count from Testing → Closed testing → Testers. Google wants
+          twelve opted in continuously for fourteen days before production
+          access. ❗ The Console does not say <em>which</em> testers are opted
+          in, which is why this is a campaign total and not a tick on any one
+          participant.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <input
+            type="number"
+            min={0}
+            value={optInCount}
+            onChange={(e) => setOptInCount(e.target.value)}
+            placeholder="e.g. 9"
+            className="w-32 rounded-xl border border-line bg-surface px-3 py-2 text-[0.95rem] text-ink outline-none focus:border-ink"
+          />
+          <button
+            type="button"
+            disabled={pending}
+            onClick={saveOptInCount}
+            className="rounded-full border border-line-strong px-5 py-2 text-label text-ink disabled:opacity-60"
+          >
+            Record count
+          </button>
+          {campaign.playOptInCountAt ? (
+            <span className="text-meta text-ink-subtle">
+              last read{" "}
+              {new Date(campaign.playOptInCountAt).toLocaleString("en-IN", {
+                timeZone: "Asia/Kolkata",
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+            </span>
+          ) : (
+            <span className="text-meta text-ink-subtle">never read</span>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

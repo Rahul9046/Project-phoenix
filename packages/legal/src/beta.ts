@@ -24,6 +24,13 @@ import type { LegalDocument } from "./types";
  *      terms say how it is checked instead, so that "we could not confirm you
  *      stayed in the test" is never a surprise.
  *
+ *      ❗ An earlier draft of this document said a moderator would confirm
+ *      "that the Console showed you opted in on a particular day". That is
+ *      not something the Play Console can show: it reports how many testers
+ *      are opted in and never which. The paragraph was corrected rather than
+ *      softened, because a terms document promising a check nobody can
+ *      perform is worse than one that admits the limit.
+ *
  *   3. THE REQUIREMENTS CANNOT BE TIGHTENED UNDER SOMEBODY. The database
  *      enforces this -- `beta_agreed_terms` takes the kinder of what was
  *      agreed and what the campaign now says -- and the document promises it,
@@ -101,7 +108,7 @@ export const betaProgrammeTerms: LegalDocument = {
         {
           kind: "list",
           items: [
-            "Register during the campaign's registration period.",
+            "Register during the campaign's registration period. If you came from a particular link — an Instagram post, an invitation — Eraya records which one, and nothing more than which one.",
             "Join the closed test on Google Play using the Google account you gave us, and install the app from there.",
             "Stay in the test for the stated number of days.",
             "Use the app genuinely during that time.",
@@ -124,16 +131,21 @@ export const betaProgrammeTerms: LegalDocument = {
           text: "Eraya has no automated connection to the Google Play Console and cannot see, by itself, whether you joined the test or are still opted in to it.",
         },
         {
+          kind: "paragraph",
+          text: "The Play Console does not hold that information for Eraya to read either. It reports how many testers are opted in to a closed test; it does not say which accounts they are. So there is no screen anybody at Eraya can look at to check an individual person, with or without an automated connection.",
+        },
+        {
           kind: "list",
           items: [
+            "What an administrator did: added your Google Play address to the tester list. That is an administrative act. It does not mean you opted in, because being on the list and following the link are two different things.",
             "What you tell us: that you joined the test, and that you installed the app. Recorded as your word, and shown in your dashboard as your word.",
-            "What a moderator confirms: that your address was added to the tester list, and that the Console showed you opted in on a particular day. A person looking at a page, not an automatic check.",
-            "What Eraya observes: the days the app was opened by your account. This is evidence that you used Eraya, and it is not evidence of anything about Google Play.",
+            "What a moderator reviewed: anything you send us — a screenshot of the Play page that says you are a tester, the build information from the app, an answer in a feedback thread. A person judging what you supplied, not a check against Google.",
+            "What Eraya observes: the days the app was opened by your account, during your testing period only. This is evidence that you used Eraya. It is not evidence of anything about Google Play, and it does not tell us whether the app came from the Play Store or from Eraya's website — the two look identical to us.",
           ],
         },
         {
           kind: "paragraph",
-          text: "Your dashboard keeps these three apart and never presents one as another. Because of this, Eraya asks you to stay in the test honestly, and will not claim to have verified something it has not.",
+          text: "Your dashboard keeps these four apart and never presents one as another. Because of this, Eraya asks you to stay in the test honestly, and will not claim to have verified something it has not.",
         },
       ],
     },
@@ -152,6 +164,18 @@ export const betaProgrammeTerms: LegalDocument = {
         {
           kind: "paragraph",
           text: "Eraya does not currently sell Premium. The complimentary period begins on the day Premium becomes available and your reward is switched on. It does not begin when you register, and none of it is spent waiting. If Eraya never opens Premium, nothing has been taken from you and nothing is owed: the reward has no cash value and cannot be exchanged for one.",
+        },
+        {
+          kind: "subheading",
+          text: "What Premium includes today",
+        },
+        {
+          kind: "paragraph",
+          text: "At the time of writing, Premium adds one thing to a free Eraya account: fifteen profile reverts in a browsing session instead of three. Eraya intends to add more, and the programme page says what the current list is rather than describing a membership that does not exist yet. If more has been added by the time your reward starts, you get whatever Premium includes then — the reward is a period of Premium, not a fixed list of features.",
+        },
+        {
+          kind: "paragraph",
+          text: "If you already pay for Premium, a reward is added to the end of the time you have paid for rather than overlapping it. You lose none of what you bought and you receive the full complimentary period on top of it.",
         },
         {
           kind: "paragraph",
@@ -196,6 +220,8 @@ export const betaProgrammeTerms: LegalDocument = {
             "Your confirmations that you are 18 or over, have an Android phone, and can reach the Indian Play store.",
             "The feedback you send, and any screenshot you attach to it.",
             "Dates: when you registered, when you told us you joined and installed, and when you sent each piece of feedback.",
+            "Which campaign link you arrived on, if you arrived on one — one word from a short list Eraya chose, such as Instagram or an invitation. Nothing is read from your browser and nothing is shared with anybody.",
+            "Whether your Eraya account already existed when the campaign opened. This is worked out from the date your account was created, which Eraya already holds. It is used to understand how the campaign went and never to decide anything about you: existing members and new members complete the same programme for the same reward.",
           ],
         },
         {
@@ -218,7 +244,19 @@ export const betaProgrammeTerms: LegalDocument = {
       blocks: [
         {
           kind: "paragraph",
-          text: "You can stop at any time. There is no penalty and nothing is owed by either side. Leaving the Google Play test is done in the Play store and not here.",
+          text: "You can stop at any time. There is no penalty and nothing is owed by either side.",
+        },
+        {
+          kind: "paragraph",
+          text: "Your tester dashboard has a button for it. Leaving the programme does not delete your Eraya account, your profile or the feedback you have already sent, and Eraya will stop asking you for anything. If you had not finished the steps, the reward can no longer be earned; if your reward had already been approved, it stays yours — leaving is not a reason to take back something that was earned before you left.",
+        },
+        {
+          kind: "paragraph",
+          text: "Leaving the Google Play test is a separate thing and is done in the Play store. Eraya cannot remove you from Google's test and will not pretend to have done so.",
+        },
+        {
+          kind: "paragraph",
+          text: "If you leave by mistake, write to Eraya and a moderator can put you back. A registration cannot be made twice, so this is the only way back in.",
         },
         {
           kind: "paragraph",
@@ -243,6 +281,19 @@ export const betaProgrammeTerms: LegalDocument = {
  * deploy silently re-versioning an open campaign under the people in it.
  */
 export const BETA_TERMS_VERSION = "2026-12-21";
+
+/*
+ * Still 2026-12-21 after the corrections of the same day — the sections on
+ * what Eraya can check, on leaving, and on what Premium includes were all
+ * rewritten, and the version did not move.
+ *
+ * That is correct here and would not be later: these words have never been
+ * published. The campaign is in draft, `beta_public_campaign` returns no rows
+ * for a draft, and nobody has accepted anything. Bumping the version would
+ * have meant editing the seeded campaign's `terms_version` to match, for a
+ * document no reader has seen. The first amendment after the campaign opens
+ * is a different matter and needs both.
+ */
 
 /** Shown on the document, and the date this wording took effect. */
 export const BETA_TERMS_EFFECTIVE_DATE = "21 December 2026";

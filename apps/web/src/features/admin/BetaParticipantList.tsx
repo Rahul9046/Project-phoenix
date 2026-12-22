@@ -4,32 +4,40 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import {
-  confirmEnrolment,
   markInvited,
+  reviewEvidence,
   reviewReward,
   setParticipantNote,
+  setParticipantWithdrawn,
   setTestingStart,
 } from "@/features/admin/beta-actions";
 import type { AdminParticipant } from "@/features/admin/beta-data";
+import { SOURCE_LABELS, isStoredSource } from "@/features/beta/source";
 
 /**
  * The participant table, with the bulk actions the real workflow needs.
  *
  * ---------------------------------------------------------------------------
- * The row shows four kinds of evidence as four separate lines
+ * The row shows each kind of evidence on its own line
  * ---------------------------------------------------------------------------
- * Self-reported, administrator-confirmed, observed, and the computed
- * requirement state. They are never collapsed into a single status, because
- * the decision this screen exists for — approve or not — turns on being able
- * to tell "they say they installed it" from "we saw them use it".
+ * What an administrator DID (added this address to Google's tester list),
+ * what the participant SAYS, what an administrator REVIEWED (evidence the
+ * participant supplied), what Eraya OBSERVED, and the computed requirement
+ * state. They are never collapsed into a single status, because the decision
+ * this screen exists for — approve or not — turns on being able to tell "they
+ * say they installed it" from "we saw them use it".
+ *
+ * ❗ None of them is a Play Console reading, and there is no line here that
+ * could be. The Console reports how many testers are opted in and never which
+ * ones; that aggregate is on the campaign panel, not on a person.
  *
  * ---------------------------------------------------------------------------
  * Selection is for the two things that are genuinely done in batches
  * ---------------------------------------------------------------------------
  * Marking fifty people invited after pasting fifty addresses into the Play
- * Console, and confirming enrolment after reading the Console's tester list.
- * Reward decisions are deliberately NOT bulk: each one is about one person and
- * a declined one needs a reason that is shown to them.
+ * Console, and ticking off evidence after working through a morning's
+ * screenshots. Reward decisions are deliberately NOT bulk: each one is about
+ * one person and a declined one needs a reason that is shown to them.
  */
 
 function when(value: string | null): string {
@@ -54,6 +62,26 @@ function day(value: string | null): string {
     month: "short",
     year: "numeric",
   });
+}
+
+/**
+ * Existing member, or somebody the campaign brought to Eraya.
+ *
+ * Derived in SQL from one snapshot timestamp and the campaign's opening
+ * date — see `beta_participant_state` for the three rules. Rendered here as
+ * a phrase rather than a code so that nobody has to remember which is which.
+ */
+function originLabel(origin: string | undefined): string {
+  switch (origin) {
+    case "existing":
+      return "existing member";
+    case "joined_to_register":
+      return "signed up to join";
+    case "joined_during_campaign":
+      return "signed up during the campaign";
+    default:
+      return "origin unknown";
+  }
 }
 
 export function BetaParticipantList({ rows }: { rows: AdminParticipant[] }) {
@@ -120,18 +148,19 @@ export function BetaParticipantList({ rows }: { rows: AdminParticipant[] }) {
         <button
           type="button"
           disabled={pending || ids.length === 0}
-          onClick={() => run(() => confirmEnrolment(ids, true))}
+          onClick={() => run(() => reviewEvidence(ids, true))}
+          title="A moderator looked at evidence this person supplied — a screenshot of Play's tester page, a build number, an answer in a thread. Not a Play Console check: the Console has no per-tester status."
           className="rounded-full border border-line-strong px-4 py-1.5 text-label text-ink disabled:opacity-50"
         >
-          Confirm enrolment
+          Evidence reviewed
         </button>
         <button
           type="button"
           disabled={pending || ids.length === 0}
-          onClick={() => run(() => confirmEnrolment(ids, false))}
+          onClick={() => run(() => reviewEvidence(ids, false))}
           className="rounded-full border border-line px-4 py-1.5 text-label text-ink-muted disabled:opacity-50"
         >
-          Undo confirmation
+          Undo evidence review
         </button>
       </div>
 
@@ -196,8 +225,21 @@ export function BetaParticipantList({ rows }: { rows: AdminParticipant[] }) {
                       <div>
                         <dt className="inline text-ink-subtle">Administrator: </dt>
                         <dd className="inline text-ink-muted">
-                          invited {when(row.invitedAt)} · enrolment confirmed{" "}
-                          {when(row.enrolmentConfirmedAt)}
+                          added to Play list {when(row.invitedAt)} · evidence
+                          reviewed {when(row.evidenceReviewedAt)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="inline text-ink-subtle">Came from: </dt>
+                        <dd className="inline text-ink-muted">
+                          {isStoredSource(row.recruitmentSource)
+                            ? SOURCE_LABELS[row.recruitmentSource]
+                            : row.recruitmentSource}
+                          {" · "}
+                          {originLabel(state?.recruitment.accountOrigin)}
+                          {row.accountCreatedAt
+                            ? " · account " + when(row.accountCreatedAt)
+                            : ""}
                         </dd>
                       </div>
                       <div>
@@ -207,10 +249,21 @@ export function BetaParticipantList({ rows }: { rows: AdminParticipant[] }) {
                           {when(row.installSelfReportedAt)}
                         </dd>
                       </div>
+                      {/*
+                        ❗ Distinct days first, then the platform split, and
+                        they will not add up: one Tuesday with the app and the
+                        website open is one day. Zero until the testing clock
+                        starts, whatever the member did on Eraya beforehand.
+                      */}
                       <div>
                         <dt className="inline text-ink-subtle">Observed: </dt>
                         <dd className="inline text-ink-muted">
-                          {state ? `${state.observed.days} Android day(s)` : "—"}
+                          {state
+                            ? `${state.observed.days} day(s) in window — Android ${state.observed.androidDays}, web ${state.observed.webDays}`
+                            : "—"}
+                          {state && state.observed.unattributedDays > 0
+                            ? `, unattributed ${state.observed.unattributedDays}`
+                            : ""}
                           {state?.observed.lastSeenAt
                             ? ` · last ${when(state.observed.lastSeenAt)}`
                             : ""}
@@ -237,6 +290,17 @@ export function BetaParticipantList({ rows }: { rows: AdminParticipant[] }) {
                         <dt className="inline text-ink-subtle">Reward: </dt>
                         <dd className="inline text-ink-muted">{reward}</dd>
                       </div>
+                      {row.withdrawnAt ? (
+                        <div>
+                          <dt className="inline text-ink-subtle">Withdrawn: </dt>
+                          <dd className="inline text-ink-muted">
+                            {when(row.withdrawnAt)}
+                            {row.withdrawnSource
+                              ? ` (${row.withdrawnSource === "participant" ? "they left" : "recorded by an administrator"})`
+                              : ""}
+                          </dd>
+                        </div>
+                      ) : null}
                     </dl>
 
                     {row.adminNote ? (
@@ -320,6 +384,43 @@ export function BetaParticipantList({ rows }: { rows: AdminParticipant[] }) {
                             className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-[0.92rem] text-ink"
                           />
                         </label>
+
+                        {/*
+                          Withdrawal, both ways. Reversal is the half that
+                          matters: one registration per member per campaign
+                          means somebody who taps Leave by mistake cannot
+                          register again, so an administrator is their only
+                          way back. Neither direction touches a reward that
+                          has already been approved.
+                        */}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {row.withdrawnAt ? (
+                            <button
+                              type="button"
+                              disabled={pending}
+                              onClick={() =>
+                                run(() =>
+                                  setParticipantWithdrawn(row.id, false, reason || undefined),
+                                )
+                              }
+                              className="rounded-full border border-line px-4 py-1.5 text-label text-ink-muted disabled:opacity-40"
+                            >
+                              Reverse withdrawal
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={pending || reason.trim().length < 3}
+                              onClick={() =>
+                                run(() => setParticipantWithdrawn(row.id, true, reason))
+                              }
+                              title="They told us out of band that they are stopping. Rewards already approved are kept."
+                              className="rounded-full border border-line px-4 py-1.5 text-label text-ink-muted disabled:opacity-40"
+                            >
+                              Record a withdrawal
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ) : null}
                   </div>

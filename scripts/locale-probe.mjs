@@ -467,11 +467,16 @@ const PUBLIC_ROUTES = [
    * strings come from `beta.*` in all six languages, which is what this
    * probe exists to watch.
    *
+   * ❗ `/beta-testers`, not `/beta`. The programme was moved on 2026-12-21
+   * so that `/beta` could go back to being a 308 to `/download` — that
+   * address is in Instagram bios and messages nobody can edit, and a redirect
+   * has no copy for this probe to read anyway.
+   *
    * The programme TERMS inside it are English only, like the other three
    * legal documents, and the probe treats English inside a legal block as
    * noted rather than failed for exactly that reason.
    */
-  "/beta",
+  "/beta-testers",
   "/login",
   "/signup",
 ];

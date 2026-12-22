@@ -26,10 +26,13 @@ export const metadata: Metadata = {
  * It used to live at `/beta` and be addressed to testers, and `/beta` answered
  * with a 308 to here for the same reason — that address is in circulation.
  *
- * ❗ As of 2026-12-21 that redirect is gone: `/beta` is the beta testers
- * programme. Somebody following an old bio link expecting a download now lands
- * on a testing programme instead, so every state of that page carries a plain
- * link back here. See `docs/25-beta-programme.md`.
+ * ❗ That redirect is KEPT. The beta rewards programme briefly took `/beta`
+ * for its campaign portal, which would have landed everybody following an old
+ * bio link on a fourteen-day testing commitment. The portal moved to
+ * `/beta-testers` instead and this redirect stayed, because a URL is cheap
+ * and an address the site has already promised is not. The programme page
+ * still carries a plain link back here in every state, for anybody who
+ * arrives there wanting the ordinary app. See `docs/25-beta-programme.md`.
  *
  * ## Why the three steps are on this page and not on the homepage
  *

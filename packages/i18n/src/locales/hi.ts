@@ -954,6 +954,8 @@ export const hi: Translations = {
       "ये {months} महीने तब शुरू होंगे जब Premium तैयार होगा और आपका इनाम चालू किया जाएगा — पंजीकरण के समय नहीं। इंतज़ार में इसका एक दिन भी नहीं जाएगा।",
     rewardNotYet:
       "Premium अभी बिक्री पर नहीं है। हम यह साफ़ कह देना बेहतर समझते हैं, बजाय इसके कि आप मान लें कि यह आज उपलब्ध है।",
+    rewardWhatPremiumIs:
+      "आज Premium का मतलब है हर सत्र में तीन के बजाय पंद्रह बार प्रोफ़ाइल वापस लेना। आगे और भी योजना है, पर अभी जो है वही बता देना हमें बेहतर लगता है।",
 
     datesTitle: "तारीख़ें",
     datesNote: "सभी समय भारतीय मानक समय में हैं।",
@@ -1026,6 +1028,8 @@ export const hi: Translations = {
     dashDeadline: "अंतिम प्रतिक्रिया {date} तक भेजनी है",
     dashPastDeadline:
       "इस कार्यक्रम की अंतिम तारीख़ निकल चुकी है। भाग लेने के लिए धन्यवाद — अब आपसे और कुछ नहीं चाहिए।",
+    dashWithdrawn:
+      "आपने {date} को यह कार्यक्रम छोड़ दिया। अब आपसे कुछ और नहीं चाहिए, और कुछ भी मिटाया नहीं गया है।",
 
     stepsTitle: "क्या करना है",
     stepWaitTitle: "अपने निमंत्रण की प्रतीक्षा कीजिए",
@@ -1068,12 +1072,20 @@ export const hi: Translations = {
 
     evidenceTitle: "हम क्या जानते हैं, और कैसे",
     evidenceYouSaid: "आपने हमें बताया",
-    evidenceWeConfirmed: "हमने इसकी पुष्टि की",
+    evidenceWeAddedYou: "हमने आपको Google Play की सूची में जोड़ा",
+    evidenceWeReviewed: "आपने जो भेजा, हमने उसे देखा",
+    evidenceWeSetThis: "यह तारीख हमने तय की",
     evidenceWeSaw: "हमने {days} दिन ऐप खुलते देखा है",
     evidenceWeSawNone: "हमने अभी ऐप खुलते नहीं देखा",
     evidenceNotYet: "अभी नहीं",
+    evidenceWeSawSplit:
+      "इनमें से {android} दिन Android पर, {web} दिन वेबसाइट पर",
+    evidenceOnlyInWindow:
+      "केवल आपकी परीक्षण अवधि के भीतर के दिन गिने जाते हैं। उससे पहले आपने Eraya पर जो किया, वह इस कार्यक्रम का हिस्सा नहीं है।",
+    evidenceNotProofOfPlay:
+      "Android ऐप खुलने से हमें यह पता नहीं चलता कि वह Google Play से आई है। Play वाला और इस वेबसाइट वाला संस्करण हमें बिलकुल एक जैसे दिखते हैं।",
     evidenceCannotCheck:
-      "Eraya Google Play को नहीं देख सकता। हम ख़ुद जाँच नहीं सकते कि आप अब भी परीक्षण में हैं या नहीं, इसलिए हम आपके बताए पर और Console देखने वाले मॉडरेटर पर भरोसा करते हैं। कृपया कार्यक्रम ख़त्म होने तक परीक्षण में बने रहिए।",
+      "Eraya को Google Play नहीं दिखता। Play Console हमें सिर्फ़ यह बताता है कि कितने परीक्षक जुड़े हैं, कौन नहीं — इसलिए हम आपकी बात पर और आपके भेजे हुए पर भरोसा करते हैं। कृपया कार्यक्रम पूरा होने तक परीक्षण में बने रहिए।",
 
     feedbackTitle: "प्रतिक्रिया भेजिए",
     feedbackLede:
@@ -1130,6 +1142,21 @@ export const hi: Translations = {
     rewardActivated: "Premium के आपके {months} महीने चालू हैं।",
     rewardRevoked: "यह इनाम वापस ले लिया गया।",
     rewardReason: "दिया गया कारण: {reason}",
+    rewardKeptAfterWithdrawal:
+      "आपने कार्यक्रम छोड़ दिया, फिर भी यह इनाम आपका ही है। यह छोड़ने से पहले कमाया गया था।",
+    withdrawLede: "आप जब चाहें भाग लेना बंद कर सकते हैं।",
+    withdrawCta: "कार्यक्रम छोड़ दें",
+    withdrawConfirmTitle: "बीटा कार्यक्रम छोड़ना",
+    withdrawEffectUnfinished:
+      "अगर आपने चरण पूरे नहीं किए हैं तो इनाम अब नहीं कमाया जा सकेगा। आपसे और कुछ नहीं पूछा जाएगा।",
+    withdrawEffectApproved:
+      "जो इनाम पहले ही मंज़ूर हो चुका है वह आपका ही रहेगा। छोड़ने से वह वापस नहीं लिया जाता।",
+    withdrawEffectNothingDeleted:
+      "कुछ भी मिटाया नहीं जाता। आपका Eraya खाता, आपकी प्रोफ़ाइल और आपकी भेजी हुई प्रतिक्रिया जस की तस रहती है।",
+    withdrawEffectPlay:
+      "हम आपको Google Play के परीक्षण से बाहर नहीं कर सकते। वहाँ से भी निकलना हो तो Play स्टोर में जाकर कीजिए।",
+    withdrawConfirmCta: "हाँ, कार्यक्रम छोड़ दें",
+    withdrawCancel: "कार्यक्रम में बने रहें",
 
     errorNotSignedIn: "कृपया साइन इन करके फिर कोशिश कीजिए।",
     errorNotOpen: "पंजीकरण अभी खुला नहीं है।",
@@ -1149,6 +1176,7 @@ export const hi: Translations = {
     errorTestingNotFinished:
       "परीक्षण के दिन पूरे होते ही अंतिम विवरण खुल जाएगा।",
     errorFinalAlready: "आप अपना अंतिम विवरण पहले ही भेज चुके हैं।",
+    errorWithdrawNotConfirmed: "कार्यक्रम छोड़ने से पहले कृपया पुष्टि कीजिए।",
     errorScreenshotUpload:
       "वह तस्वीर अपलोड नहीं हो सकी। आपकी प्रतिक्रिया नहीं भेजी गई — कृपया फिर कोशिश कीजिए, या स्क्रीनशॉट के बिना भेजिए।",
     errorGeneric: "यह नहीं हो सका। कुछ भी नहीं बदला — कृपया फिर कोशिश कीजिए।",

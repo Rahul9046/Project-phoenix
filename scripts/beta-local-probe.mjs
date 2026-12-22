@@ -18,7 +18,7 @@
  * once.
  *
  * ---------------------------------------------------------------------------
- * The six things no static check could have reached
+ * The ten things no static check could have reached
  * ---------------------------------------------------------------------------
  *
  *   1. ❗ THE PROMISE THAT REQUIREMENTS CANNOT BE TIGHTENED UNDER SOMEBODY.
@@ -51,6 +51,31 @@
  *      on, activates, and asserts a subscription with provider `none` exists
  *      and `payments` is still empty. A reward must never appear in the sales
  *      figures.
+ *
+ *   7. ❗ THAT A REWARD DOES NOT COLLIDE WITH A PAID MEMBERSHIP. §18 puts a
+ *      live Razorpay term in place and then activates a reward on top of it.
+ *      `subscriptions_one_live_per_profile` is a partial unique index over
+ *      the four entitling statuses, so the first version of the activation --
+ *      an unconditional insert -- would have raised `unique_violation` and
+ *      failed outright for exactly the most enthusiastic participant in the
+ *      programme. Nothing structural could see that; it needed a row.
+ *
+ *   8. ❗ THAT HISTORICAL ACTIVITY IS NOT PARTICIPATION. §16 writes three
+ *      weeks of real `session_opened` rows for a member and asserts the
+ *      observed count is ZERO until the testing clock starts, and zero again
+ *      for anything before it. It also opens two platforms on one Tuesday and
+ *      asserts that is one day of testing, not two.
+ *
+ *   9. ❗ THAT FOURTEEN DAYS MEANS FOURTEEN DAYS. §7 backdates a start to
+ *      thirteen days ago and submits a final write-up directly, bypassing the
+ *      form, and requires the refusal. Counting calendar days inclusively --
+ *      which this did at first -- accepted it on day thirteen.
+ *
+ *  10. ❗ THAT A CAMPAIGN CANNOT BE OPENED IF IT CANNOT BE FINISHED. §17
+ *      clears the Play URLs, shortens the window below the testing period,
+ *      and pushes the window into the past, and requires `open` to be refused
+ *      each time -- while `closed` is accepted throughout, because stopping
+ *      must always be possible.
  *
  * Every member request below goes through PostgREST with a real member JWT.
  * The service role is used only for fixtures and for the places that need to
@@ -129,6 +154,10 @@ const PEOPLE = [
   { key: "racerD", name: "Ritu" },
   { key: "racerE", name: "Rina" },
   { key: "racerF", name: "Rohan" },
+  // §16's two: one arriving on a campaign link today, one whose account is
+  // backdated so the existing-versus-new classification has both answers.
+  { key: "sourceA", name: "Sanya" },
+  { key: "sourceB", name: "Sameer" },
 ];
 
 const ids = {};
@@ -359,7 +388,7 @@ async function main() {
   note(`campaign ${campaignId}`);
 
   /*
-   * What the fixtures already wrote, so §15 can tell the feature's events
+   * What the fixtures already wrote, so §20 can tell the feature's events
    * from onboarding's. Signup and onboarding each fire a trigger.
    */
   const { count: baselineEvents } = await db
@@ -888,11 +917,18 @@ async function main() {
   }
 
   {
-    // Day 13 of 14 is not complete; day 14 is. Counted inclusively, so a
-    // start 13 days ago is the fourteenth day today.
+    /*
+     * ❗ FULL DAYS ELAPSED, not calendar days touched.
+     *
+     * The first version of this counted inclusively -- a start thirteen days
+     * ago read as "day 14" -- which let somebody file their final write-up
+     * after thirteen days and a few hours against a stated requirement of
+     * fourteen. A start thirteen days ago is now thirteen days elapsed and
+     * incomplete; fourteen days ago is fourteen and complete.
+     */
     await db
       .from("beta_participants")
-      .update({ testing_started_on: istDaysAgo(12) })
+      .update({ testing_started_on: istDaysAgo(13) })
       .eq("id", testerRow.id);
 
     let { data: state } = await db.rpc("beta_participant_state", {
@@ -900,13 +936,33 @@ async function main() {
     });
     ok(
       state.testing.days_done === 13 && state.testing.complete === false,
-      "thirteen days in is day 13 and not complete",
+      "❗ thirteen full days elapsed is 13 and NOT complete",
       JSON.stringify(state.testing),
+    );
+    ok(
+      state.feedback.final_open === false,
+      "so the final write-up has not opened",
+      JSON.stringify(state.feedback),
+    );
+
+    /*
+     * And the form being shut is not the control. A direct submission on day
+     * thirteen is refused by the same value the form reads.
+     */
+    const early = await rpc(tokens.tester, "beta_submit_feedback", {
+      p_kind: "final",
+      p_category: "other",
+      p_description: "Filing this on day thirteen, which should not be accepted.",
+    });
+    ok(
+      raised(early, "beta_testing_period_not_finished"),
+      "❗ and a direct submission on day thirteen is refused",
+      `status ${early.status}`,
     );
 
     await db
       .from("beta_participants")
-      .update({ testing_started_on: istDaysAgo(13) })
+      .update({ testing_started_on: istDaysAgo(14) })
       .eq("id", testerRow.id);
 
     ({ data: state } = await db.rpc("beta_participant_state", {
@@ -914,7 +970,7 @@ async function main() {
     }));
     ok(
       state.testing.days_done === 14 && state.testing.complete === true,
-      "❗ the fourteenth day completes the period, counted inclusively",
+      "❗ the fourteenth FULL day completes the period",
       JSON.stringify(state.testing),
     );
   }
@@ -1201,7 +1257,9 @@ async function main() {
       ["admin_beta_play_emails", {}],
       ["admin_beta_feedback", {}],
       ["admin_beta_mark_invited", { p_participants: [testerRow.id] }],
-      ["admin_beta_confirm_enrolment", { p_participants: [testerRow.id] }],
+      ["admin_beta_review_evidence", { p_participants: [testerRow.id] }],
+      ["admin_beta_record_play_optin_count", { p_count: 99 }],
+      ["admin_beta_set_withdrawn", { p_participant: testerRow.id, p_withdrawn: true }],
       ["admin_beta_set_status", { p_status: "closed" }],
       ["admin_beta_update_campaign", { p_patch: { reward_months: 99 } }],
       ["admin_beta_review_reward", { p_participant: testerRow.id, p_decision: "approved" }],
@@ -1311,21 +1369,85 @@ async function main() {
   }
 
   {
-    const confirmed = await rpc(tokens.moderator, "admin_beta_confirm_enrolment", {
+    const reviewed = await rpc(tokens.moderator, "admin_beta_review_evidence", {
       p_participants: [testerRow.id],
-      p_confirmed: true,
+      p_reviewed: true,
     });
-    ok(confirmed.body === 1, "confirming enrolment is a separate act from inviting");
+    ok(reviewed.body === 1, "reviewing evidence is a separate act from inviting");
 
     const row = await participantOf("tester");
     ok(
-      row?.invited_at !== null && row?.enrolment_confirmed_at !== null && row?.enrolment_confirmed_by === ids.moderator,
+      row?.invited_at !== null &&
+        row?.evidence_reviewed_at !== null &&
+        row?.evidence_reviewed_by === ids.moderator,
       "❗ both are recorded separately, with the moderator attributed",
       JSON.stringify({
         invited: Boolean(row?.invited_at),
-        confirmed: Boolean(row?.enrolment_confirmed_at),
-        by: row?.enrolment_confirmed_by === ids.moderator,
+        reviewed: Boolean(row?.evidence_reviewed_at),
+        by: row?.evidence_reviewed_by === ids.moderator,
       }),
+    );
+  }
+
+  {
+    /*
+     * ❗ The aggregate, and the fact that it is an aggregate.
+     *
+     * Google's Console reports how many testers are opted in and never which,
+     * so this number lives on the campaign. The assertion worth having is not
+     * that it stores -- it is that storing it leaves every participant row
+     * alone, because the failure this guards against is somebody later
+     * dividing nine testers across nine rows.
+     */
+    const before = await participantOf("tester");
+
+    const recorded = await rpc(tokens.moderator, "admin_beta_record_play_optin_count", {
+      p_count: 9,
+    });
+    ok(recorded.status === 200, "a moderator can record the Console's tester count");
+
+    const { data: camp } = await db
+      .from("beta_campaigns")
+      .select("play_optin_count, play_optin_count_at, play_optin_count_by")
+      .eq("id", campaignId)
+      .maybeSingle();
+    ok(
+      camp?.play_optin_count === 9 &&
+        camp?.play_optin_count_at !== null &&
+        camp?.play_optin_count_by === ids.moderator,
+      "it is stored on the CAMPAIGN, with when it was read and by whom",
+      JSON.stringify(camp ?? {}),
+    );
+
+    const after = await participantOf("tester");
+    ok(
+      after?.updated_at === before?.updated_at &&
+        after?.evidence_reviewed_at === before?.evidence_reviewed_at,
+      "❗ and no participant row was touched by it",
+      `${before?.updated_at} -> ${after?.updated_at}`,
+    );
+
+    const overview = await rpc(tokens.moderator, "admin_beta_overview");
+    ok(
+      overview.body?.campaign?.play_optin_count === 9,
+      "and the overview reports it",
+      JSON.stringify(overview.body?.campaign?.play_optin_count),
+    );
+
+    const cleared = await rpc(tokens.moderator, "admin_beta_record_play_optin_count", {
+      p_count: null,
+    });
+    const { data: camp2 } = await db
+      .from("beta_campaigns")
+      .select("play_optin_count, play_optin_count_at")
+      .eq("id", campaignId)
+      .maybeSingle();
+    ok(
+      cleared.status === 200 &&
+        camp2?.play_optin_count === null &&
+        camp2?.play_optin_count_at === null,
+      "clearing it clears the timestamp too, so a stale reading cannot linger",
+      JSON.stringify(camp2 ?? {}),
     );
   }
 
@@ -1710,7 +1832,724 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------
-  section("§14  Deleting an account takes the programme data with it");
+  section("§14  Recruitment source, narrowed to a closed list");
+  // ---------------------------------------------------------------------
+  //
+  // The campaign link is a string anybody can edit before sharing it, so the
+  // assertion that matters is not that `instagram` is stored -- it is that
+  // everything else becomes `unknown` rather than reaching the column.
+
+  await setCampaign(WINDOW_OPEN());
+
+  {
+    const joined = await rpc(tokens.sourceA, "beta_register", {
+      p_play_email: playEmailFor("sourceA"),
+      p_android: true,
+      p_adult: true,
+      p_india: true,
+      p_terms_version: termsVersion,
+      p_source: "instagram",
+    });
+    ok(joined.status === 200, "a registration carrying a known source is accepted");
+
+    const row = await participantOf("sourceA");
+    ok(row?.recruitment_source === "instagram", "and stores it", String(row?.recruitment_source));
+  }
+
+  {
+    /*
+     * ❗ The narrowing, measured rather than assumed. A tracking blob, a
+     * script tag and two kilobytes of noise all have to land as `unknown`,
+     * and none of them may raise -- refusing the registration would let an
+     * edited link lock somebody out of the programme.
+     */
+    const rubbish = [
+      "<script>alert(1)</script>",
+      "utm_source=ig&utm_medium=bio&fbclid=" + "x".repeat(400),
+      "INSTAGRAM; drop table beta_participants",
+      "",
+    ];
+
+    let allUnknown = true;
+    let worst = "";
+
+    for (const value of rubbish) {
+      // One throwaway account per attempt would be tidier and is not worth
+      // ten more fixtures; the row is deleted between attempts instead.
+      await db.from("beta_participants").delete().eq("profile_id", ids.sourceB);
+
+      const attempt = await rpc(tokens.sourceB, "beta_register", {
+        p_play_email: playEmailFor("sourceB"),
+        p_android: true,
+        p_adult: true,
+        p_india: true,
+        p_terms_version: termsVersion,
+        p_source: value,
+      });
+      const row = await participantOf("sourceB");
+      if (attempt.status !== 200 || row?.recruitment_source !== "unknown") {
+        allUnknown = false;
+        worst = `${JSON.stringify(value).slice(0, 40)} -> ${attempt.status} / ${row?.recruitment_source}`;
+      }
+    }
+
+    ok(
+      allUnknown,
+      "❗ every unrecognised source becomes `unknown`, and none of them raises",
+      worst || "4 of 4 narrowed",
+    );
+  }
+
+  {
+    const row = await participantOf("sourceB");
+    const { data: profile } = await db
+      .from("profiles")
+      .select("created_at, updated_at")
+      .eq("id", ids.sourceB)
+      .maybeSingle();
+
+    ok(
+      row?.account_created_at === profile?.created_at,
+      "the account's creation date is snapshot from the profile, unchanged",
+      `${row?.account_created_at} / ${profile?.created_at}`,
+    );
+
+    /*
+     * ❗ And nothing was written back. The brief asks for the source to be
+     * recorded "without modifying existing member profile data", and the only
+     * way to show that is to look at the profile afterwards.
+     */
+    const { data: columns } = await db
+      .from("profiles")
+      .select("*")
+      .eq("id", ids.sourceB)
+      .maybeSingle();
+    ok(
+      !Object.keys(columns ?? {}).some((c) => /source|campaign|beta/i.test(c)),
+      "❗ and `profiles` gained no beta, source or campaign column",
+      Object.keys(columns ?? {}).filter((c) => /source|campaign|beta/i.test(c)).join(",") || "none",
+    );
+  }
+
+  {
+    /*
+     * Existing member versus somebody the campaign brought. One input --
+     * the snapshot above -- and the campaign's opening date. The fixtures
+     * were created minutes ago, so `sourceA` is "signed up to register";
+     * backdating `sourceB`'s account to before the window opened is what
+     * makes the other branch reachable.
+     */
+    let { data: state } = await db.rpc("beta_participant_state", {
+      p_participant: (await participantOf("sourceA")).id,
+    });
+    ok(
+      state.recruitment.account_origin === "joined_to_register" &&
+        state.recruitment.prior_account === false,
+      "an account created minutes before registering reads as new",
+      JSON.stringify(state.recruitment),
+    );
+
+    const backdated = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    await db.from("profiles").update({ created_at: backdated }).eq("id", ids.sourceB);
+    const bRow = await participantOf("sourceB");
+    await db
+      .from("beta_participants")
+      .update({ account_created_at: backdated })
+      .eq("id", bRow.id);
+
+    ({ data: state } = await db.rpc("beta_participant_state", {
+      p_participant: bRow.id,
+    }));
+    ok(
+      state.recruitment.account_origin === "existing" &&
+        state.recruitment.prior_account === true,
+      "❗ an account that predates the campaign reads as an existing member",
+      JSON.stringify(state.recruitment),
+    );
+  }
+
+  {
+    const overview = await rpc(tokens.moderator, "admin_beta_overview");
+    const bySource = overview.body?.counts?.by_source ?? {};
+    ok(
+      bySource.instagram === 1 && Number(bySource.unknown) >= 1,
+      "the overview breaks registrations down by source",
+      JSON.stringify(bySource),
+    );
+    ok(
+      overview.body?.counts?.existing_accounts === 1,
+      "and counts existing members against new ones",
+      JSON.stringify({
+        existing: overview.body?.counts?.existing_accounts,
+        fresh: overview.body?.counts?.new_accounts,
+      }),
+    );
+
+    const filtered = await rpc(tokens.moderator, "admin_beta_participants", {
+      p_source: "instagram",
+    });
+    ok(
+      Array.isArray(filtered.body) &&
+        filtered.body.length === 1 &&
+        filtered.body[0].recruitment_source === "instagram",
+      "and the list filters by it",
+      JSON.stringify(filtered.body?.length),
+    );
+
+    const nonsense = await rpc(tokens.moderator, "admin_beta_participants", {
+      p_source: "'; select 1 --",
+    });
+    ok(
+      nonsense.status === 200 && (nonsense.body?.length ?? 0) > 1,
+      "❗ and an unrecognised filter value filters nothing rather than erroring",
+      `status ${nonsense.status}, rows ${nonsense.body?.length}`,
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  section("§15  Leaving the programme, without leaving Eraya");
+  // ---------------------------------------------------------------------
+  //
+  // The tester's reward was ACTIVATED in §12, which is deliberately who this
+  // runs against: the assertion the brief asks for is that withdrawing keeps
+  // what was already earned.
+
+  {
+    const unconfirmed = await rpc(tokens.tester, "beta_withdraw", {});
+    ok(
+      raised(unconfirmed, "beta_withdrawal_not_confirmed"),
+      "❗ withdrawing without an explicit confirmation is refused",
+      `status ${unconfirmed.status}`,
+    );
+
+    const notIn = await rpc(tokens.sourceA, "beta_withdraw", { p_confirm: true });
+    ok(
+      notIn.status === 200,
+      "a registered member may withdraw",
+      `status ${notIn.status}`,
+    );
+
+    const stranger = await rpc(tokens.outsider, "beta_withdraw", { p_confirm: true });
+    ok(
+      raised(stranger, "beta_not_registered"),
+      "somebody who never registered cannot withdraw from anything",
+    );
+
+    const anon = await rpc(null, "beta_withdraw", { p_confirm: true });
+    ok(anon.status >= 400, "and an anonymous caller cannot", `status ${anon.status}`);
+  }
+
+  {
+    const { data: rewardBefore } = await db
+      .from("beta_rewards")
+      .select("status, activated_at, subscription_id")
+      .eq("participant_id", testerRow.id)
+      .maybeSingle();
+
+    const left = await rpc(tokens.tester, "beta_withdraw", { p_confirm: true });
+    ok(left.status === 200, "a confirmed withdrawal is accepted");
+
+    const row = await participantOf("tester");
+    ok(
+      row?.withdrawn_at !== null && row?.withdrawn_source === "participant",
+      "it records when, and that the participant did it themselves",
+      JSON.stringify({ at: row?.withdrawn_at, by: row?.withdrawn_source }),
+    );
+
+    const { data: rewardAfter } = await db
+      .from("beta_rewards")
+      .select("status, activated_at, subscription_id")
+      .eq("participant_id", testerRow.id)
+      .maybeSingle();
+    ok(
+      rewardAfter?.status === rewardBefore?.status &&
+        rewardAfter?.subscription_id === rewardBefore?.subscription_id,
+      "❗ and the reward already activated is untouched",
+      JSON.stringify({ before: rewardBefore?.status, after: rewardAfter?.status }),
+    );
+
+    const membership = await rpc(tokens.tester, "my_membership");
+    ok(
+      membership.body?.tier === "premium",
+      "❗ so the complimentary membership survives leaving the programme",
+      JSON.stringify(membership.body ?? {}).slice(0, 80),
+    );
+
+    const { count: feedback } = await db
+      .from("beta_feedback")
+      .select("id", { count: "exact", head: true })
+      .eq("participant_id", testerRow.id);
+    ok(feedback > 0, "nothing they sent was deleted", `rows ${feedback}`);
+
+    const { data: profile } = await db
+      .from("profiles")
+      .select("id, suspended_at")
+      .eq("id", ids.tester)
+      .maybeSingle();
+    ok(
+      profile?.id === ids.tester && profile?.suspended_at === null,
+      "and their Eraya account is exactly as it was",
+    );
+  }
+
+  {
+    const step = await rpc(tokens.tester, "beta_report_step", { p_step: "installed" });
+    ok(raised(step, "beta_withdrawn"), "a withdrawn participant cannot report a step");
+
+    const feedback = await rpc(tokens.tester, "beta_submit_feedback", {
+      p_kind: "interim",
+      p_category: "other",
+      p_description: "Something I noticed after I had already left the programme.",
+    });
+    ok(raised(feedback, "beta_withdrawn"), "and cannot submit feedback");
+
+    const { data: state } = await db.rpc("beta_participant_state", {
+      p_participant: testerRow.id,
+    });
+    ok(
+      state.ready_for_review === false,
+      "❗ and is never again ready for review, however complete the steps were",
+      JSON.stringify({ ready: state.ready_for_review }),
+    );
+
+    const emails = await rpc(tokens.moderator, "admin_beta_play_emails", {
+      p_only_uninvited: false,
+    });
+    ok(
+      !(emails.body ?? []).some((r) => r.play_email === playEmailFor("tester")),
+      "and drops out of the Play address export, so nobody keeps adding them",
+    );
+
+    const again = await rpc(tokens.tester, "beta_withdraw", { p_confirm: true });
+    const row = await participantOf("tester");
+    ok(
+      again.status === 200 && row?.withdrawn_source === "participant",
+      "withdrawing twice is one withdrawal, not an error",
+      `status ${again.status}`,
+    );
+  }
+
+  {
+    /*
+     * The way back. `beta_participants_one_per_member` means somebody who
+     * taps Leave by mistake cannot register again, so a moderator reversing
+     * it is their only route -- and the reversal must leave the reward alone
+     * in that direction too.
+     */
+    const member = await rpc(tokens.second, "admin_beta_set_withdrawn", {
+      p_participant: testerRow.id,
+      p_withdrawn: false,
+    });
+    ok(raised(member, "not_authorised"), "a member cannot reverse a withdrawal");
+
+    const reversed = await rpc(tokens.moderator, "admin_beta_set_withdrawn", {
+      p_participant: testerRow.id,
+      p_withdrawn: false,
+    });
+    const row = await participantOf("tester");
+    ok(
+      reversed.status === 200 &&
+        row?.withdrawn_at === null &&
+        row?.withdrawn_source === null,
+      "❗ a moderator can reverse one, and the source is cleared with it",
+      JSON.stringify({ at: row?.withdrawn_at, by: row?.withdrawn_source }),
+    );
+
+    const recorded = await rpc(tokens.moderator, "admin_beta_set_withdrawn", {
+      p_participant: testerRow.id,
+      p_withdrawn: true,
+      p_note: "told us by email",
+    });
+    const after = await participantOf("tester");
+    ok(
+      recorded.status === 200 && after?.withdrawn_source === "administrator",
+      "❗ and one recorded by an administrator is never shown as the member's own act",
+      String(after?.withdrawn_source),
+    );
+
+    const { count: audit } = await db
+      .from("beta_events")
+      .select("id", { count: "exact", head: true })
+      .eq("participant_id", testerRow.id)
+      .in("event", ["withdrew", "withdrawal_reversed", "withdrawn_by_administrator"]);
+    ok(audit === 3, "every one of those is in the audit", `rows ${audit}`);
+  }
+
+  // ---------------------------------------------------------------------
+  section("§16  Observed activity is the testing window and nothing else");
+  // ---------------------------------------------------------------------
+  //
+  // Three separate ways the first version of this was wrong, each measured.
+
+  {
+    const target = await participantOf("sourceB");
+
+    // Before the clock: a member who has been using Eraya for weeks.
+    const history = [
+      { days: 40, platform: "android" },
+      { days: 30, platform: "android" },
+      { days: 20, platform: "web" },
+    ];
+    for (const row of history) {
+      await db.from("product_events").insert({
+        event: "session_opened",
+        actor: ids.sourceB,
+        platform: row.platform,
+        occurred_at: new Date(Date.now() - row.days * 86_400_000).toISOString(),
+      });
+    }
+
+    await db
+      .from("beta_participants")
+      .update({ testing_started_on: null, testing_start_source: null })
+      .eq("id", target.id);
+
+    let { data: state } = await db.rpc("beta_participant_state", {
+      p_participant: target.id,
+    });
+    ok(
+      state.observed.days === 0 && state.observed.android_days === 0,
+      "❗ with no testing start date, three weeks of real activity counts as zero",
+      JSON.stringify(state.observed),
+    );
+
+    await db
+      .from("beta_participants")
+      .update({ testing_started_on: istDaysAgo(10), testing_start_source: "self_reported" })
+      .eq("id", target.id);
+
+    ({ data: state } = await db.rpc("beta_participant_state", {
+      p_participant: target.id,
+    }));
+    ok(
+      state.observed.days === 0,
+      "❗ and once it starts, activity from before it still counts as zero",
+      JSON.stringify(state.observed),
+    );
+  }
+
+  {
+    const target = await participantOf("sourceB");
+
+    /*
+     * ❗ One Tuesday with the app AND the website open is ONE day of testing.
+     * Both rows are legitimate -- `session_opened` is deduplicated per member
+     * per PLATFORM per UTC day -- and summing the buckets would have told
+     * somebody they had tested on two days.
+     */
+    const sameDay = new Date(Date.now() - 3 * 86_400_000);
+    for (const platform of ["android", "web"]) {
+      await db.from("product_events").insert({
+        event: "session_opened",
+        actor: ids.sourceB,
+        platform,
+        occurred_at: sameDay.toISOString(),
+      });
+    }
+    await db.from("product_events").insert({
+      event: "session_opened",
+      actor: ids.sourceB,
+      platform: "android",
+      occurred_at: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+    });
+
+    const { data: state } = await db.rpc("beta_participant_state", {
+      p_participant: target.id,
+    });
+    ok(
+      state.observed.days === 2,
+      "❗ two calendar days, not three, when one of them was two platforms",
+      JSON.stringify(state.observed),
+    );
+    ok(
+      state.observed.android_days === 2 && state.observed.web_days === 1,
+      "and the platform split is reported alongside, not instead",
+      JSON.stringify(state.observed),
+    );
+    ok(
+      state.observed.android_days + state.observed.web_days > state.observed.days,
+      "❗ which is exactly why the two must never be added together",
+      `${state.observed.android_days} + ${state.observed.web_days} vs ${state.observed.days}`,
+    );
+  }
+
+  {
+    const target = await participantOf("sourceB");
+
+    /*
+     * After the deadline. The window closes; a count read in March must not
+     * keep growing against a campaign that finished in January.
+     *
+     * ❗ The whole date sequence has to move, not just the last one.
+     * `beta_campaigns_dates_ordered` requires opens < closes <= testing start
+     * deadline < final deadline, and `beta_agreed_terms` takes the LATER of
+     * the participant's deadline and the campaign's -- so pulling one of them
+     * into the past on its own either breaks the constraint or changes
+     * nothing. The first attempt did the former and said so.
+     */
+    const past = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+    await db
+      .from("beta_participants")
+      .update({ agreed_final_deadline: past(5) })
+      .eq("id", target.id);
+    await setCampaign({
+      registration_opens_at: past(40),
+      registration_closes_at: past(35),
+      testing_start_deadline: past(30),
+      // Five days, not two: the activity written above is two and three days
+      // old, so a deadline of two days ago still sits AFTER it and the window
+      // would legitimately contain both. The first attempt measured nothing
+      // and reported two days inside a closed window, which is how it showed.
+      final_feedback_deadline: past(5),
+    });
+
+    const { data: state } = await db.rpc("beta_participant_state", {
+      p_participant: target.id,
+    });
+    ok(
+      state.observed.days === 0,
+      "❗ activity after the participant's own deadline does not count either",
+      JSON.stringify(state.observed),
+    );
+
+    await setCampaign(WINDOW_OPEN());
+    await db
+      .from("beta_participants")
+      .update({
+        agreed_final_deadline: new Date(Date.now() + 60 * 86_400_000).toISOString(),
+      })
+      .eq("id", target.id);
+  }
+
+  // ---------------------------------------------------------------------
+  section("§17  Registration cannot be opened on a campaign that cannot be finished");
+  // ---------------------------------------------------------------------
+
+  {
+    await setCampaign({ play_optin_url: null, play_install_url: null, status: "paused" });
+
+    const blocked = await rpc(tokens.moderator, "admin_beta_set_status", {
+      p_status: "open",
+    });
+    ok(
+      raised(blocked, "beta_cannot_open"),
+      "❗ opening is refused while the Play URLs are unset",
+      JSON.stringify(blocked.body ?? {}).slice(0, 140),
+    );
+    ok(
+      raised(blocked, "play_optin_url") && raised(blocked, "play_install_url"),
+      "and the refusal names both of them",
+      JSON.stringify(blocked.body ?? {}).slice(0, 140),
+    );
+
+    const overview = await rpc(tokens.moderator, "admin_beta_overview");
+    ok(
+      Array.isArray(overview.body?.open_blockers) &&
+        overview.body.open_blockers.includes("play_optin_url"),
+      "the overview lists them, so the screen can say so before the button",
+      JSON.stringify(overview.body?.open_blockers),
+    );
+
+    /* Stopping is never blocked, whatever state the configuration is in. */
+    const paused = await rpc(tokens.moderator, "admin_beta_set_status", {
+      p_status: "closed",
+    });
+    ok(paused.status === 200, "❗ but closing is never refused by any of this");
+  }
+
+  {
+    await setCampaign({
+      play_optin_url: "https://play.google.com/apps/testing/app.eraya",
+      play_install_url: "https://play.google.com/store/apps/details?id=app.eraya",
+    });
+
+    /*
+     * ❗ The arithmetic the brief asks for. Somebody allowed to START on the
+     * last permitted day must still be able to finish fourteen full days and
+     * file a final write-up before the final deadline. Five days of room for
+     * a fourteen-day requirement is a campaign advertising a reward a late
+     * registrant cannot earn -- and they would find out on the last day.
+     */
+    await setCampaign({
+      registration_closes_at: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+      testing_start_deadline: new Date(Date.now() + 11 * 86_400_000).toISOString(),
+      final_feedback_deadline: new Date(Date.now() + 16 * 86_400_000).toISOString(),
+      min_testing_days: 14,
+    });
+
+    const tooShort = await rpc(tokens.moderator, "admin_beta_set_status", {
+      p_status: "open",
+    });
+    ok(
+      raised(tooShort, "testing_window_too_short"),
+      "❗ opening is refused when a last-day registrant could not finish",
+      JSON.stringify(tooShort.body ?? {}).slice(0, 140),
+    );
+
+    /* Exactly enough is enough: eleven days to start, fourteen to test. */
+    await setCampaign({
+      final_feedback_deadline: new Date(Date.now() + 25 * 86_400_000).toISOString(),
+    });
+
+    const opened = await rpc(tokens.moderator, "admin_beta_set_status", {
+      p_status: "open",
+    });
+    ok(
+      opened.status === 200,
+      "and accepted once the window is long enough",
+      JSON.stringify(opened.body ?? {}).slice(0, 80),
+    );
+
+    /* A window already behind the clock is not something to open into. */
+    await setCampaign({
+      registration_opens_at: new Date(Date.now() - 20 * 86_400_000).toISOString(),
+      registration_closes_at: new Date(Date.now() - 86_400_000).toISOString(),
+      status: "paused",
+    });
+    const past = await rpc(tokens.moderator, "admin_beta_set_status", { p_status: "open" });
+    ok(
+      raised(past, "registration_window_passed"),
+      "❗ and refused when the registration window has already closed",
+      JSON.stringify(past.body ?? {}).slice(0, 140),
+    );
+
+    await setCampaign(WINDOW_OPEN());
+  }
+
+  // ---------------------------------------------------------------------
+  section("§18  A reward stacks onto a paid term; it never overlaps one");
+  // ---------------------------------------------------------------------
+  //
+  // ❗ The case the first version could not survive. `subscriptions` carries
+  // `subscriptions_one_live_per_profile`, a partial unique index over the four
+  // entitling statuses, so an unconditional insert for a member who already
+  // pays would have raised `unique_violation` and failed the activation
+  // outright -- on the most enthusiastic participant in the programme.
+
+  {
+    const target = await participantOf("sourceB");
+
+    const { data: plan } = await db
+      .from("membership_plans")
+      .select("id, period_months")
+      .eq("tier", "premium")
+      .eq("period_months", 12)
+      .eq("is_active", true)
+      .limit(1)
+      .maybeSingle();
+    ok(Boolean(plan?.id), "there is a twelve-month premium plan to match on");
+
+    const paidEnd = new Date(Date.now() + 90 * 86_400_000);
+    const { data: paid, error: paidError } = await db
+      .from("subscriptions")
+      .insert({
+        profile_id: ids.sourceB,
+        plan_id: plan.id,
+        status: "active",
+        provider: "razorpay",
+        started_at: new Date(Date.now() - 86_400_000).toISOString(),
+        current_period_start: new Date(Date.now() - 86_400_000).toISOString(),
+        current_period_end: paidEnd.toISOString(),
+        is_introductory: false,
+        periods_billed: 1,
+      })
+      .select("id")
+      .maybeSingle();
+    ok(!paidError, "a paid term can be put in place", String(paidError?.message ?? ""));
+
+    // The decision, made directly: §11 already proves the review path, and
+    // what this section is about is the activation.
+    const { error: rewardError } = await db.from("beta_rewards").insert({
+      participant_id: target.id,
+      campaign_id: campaignId,
+      profile_id: ids.sourceB,
+      status: "approved",
+      months: 12,
+      decided_at: new Date().toISOString(),
+      decided_by: ids.moderator,
+    });
+    ok(!rewardError, "and an approved reward alongside it", String(rewardError?.message ?? ""));
+
+    const { data: reward } = await db
+      .from("beta_rewards")
+      .select("id")
+      .eq("participant_id", target.id)
+      .maybeSingle();
+
+    await db
+      .from("ops_config")
+      .update({ value: true })
+      .eq("key", "beta_rewards_activation_enabled");
+
+    const activated = await rpc(tokens.moderator, "admin_beta_activate_reward", {
+      p_reward: reward.id,
+    });
+    ok(
+      activated.status === 200 && activated.body?.status === "activated",
+      "❗ activation succeeds for a member who already pays",
+      JSON.stringify(activated.body ?? {}).slice(0, 140),
+    );
+
+    const { data: subs } = await db
+      .from("subscriptions")
+      .select("id, status, provider, current_period_end, periods_billed, is_introductory")
+      .eq("profile_id", ids.sourceB);
+
+    ok(subs.length === 1, "and leaves one subscription, not two", `rows ${subs.length}`);
+    ok(
+      subs[0].id === paid.id,
+      "the same row they paid for, extended",
+      `${subs[0].id} / ${paid.id}`,
+    );
+    ok(
+      subs[0].provider === "razorpay" && subs[0].periods_billed === 1,
+      "❗ with the provider and the billing history untouched -- the money that moved still shows",
+      JSON.stringify({ provider: subs[0].provider, billed: subs[0].periods_billed }),
+    );
+
+    const extended = new Date(subs[0].current_period_end).getTime();
+    const months = (extended - paidEnd.getTime()) / (86_400_000 * 30.4);
+    ok(
+      extended > paidEnd.getTime(),
+      "❗ the paid term was not shortened",
+      `${new Date(extended).toISOString()} vs ${paidEnd.toISOString()}`,
+    );
+    ok(
+      months > 11.5 && months < 12.6,
+      "❗ and the full twelve months were added ON TOP of it, not overlapped",
+      `${months.toFixed(2)} months past the paid expiry`,
+    );
+
+    const { count: pays } = await db
+      .from("payments")
+      .select("id", { count: "exact", head: true })
+      .eq("profile_id", ids.sourceB);
+    ok(pays === 0, "❗ and no payment row — a reward is not revenue", `rows ${pays}`);
+
+    const again = await rpc(tokens.moderator, "admin_beta_activate_reward", {
+      p_reward: reward.id,
+    });
+    const { data: after } = await db
+      .from("subscriptions")
+      .select("id, current_period_end")
+      .eq("profile_id", ids.sourceB);
+    ok(
+      again.status === 200 &&
+        after.length === 1 &&
+        after[0].current_period_end === subs[0].current_period_end,
+      "❗ activating twice adds nothing — not a row, not a day",
+      JSON.stringify({ rows: after.length, end: after[0]?.current_period_end }),
+    );
+
+    await db
+      .from("ops_config")
+      .update({ value: false })
+      .eq("key", "beta_rewards_activation_enabled");
+  }
+
+
+  // ---------------------------------------------------------------------
+  section("§19  Deleting an account takes the programme data with it");
   // ---------------------------------------------------------------------
 
   {
@@ -1739,7 +2578,7 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------
-  section("§15  Nothing here touched discovery, matching or messaging");
+  section("§20  Nothing here touched discovery, matching or messaging");
   // ---------------------------------------------------------------------
 
   {
@@ -1793,6 +2632,9 @@ main()
         participant_limit: null,
         play_optin_url: null,
         play_install_url: null,
+        play_optin_count: null,
+        play_optin_count_at: null,
+        play_optin_count_by: null,
       })
       .eq("id", campaignId);
 

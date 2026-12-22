@@ -52,6 +52,15 @@ const MESSAGES: Record<string, string> = {
     "No active premium plan matches this reward's length, so no term could be granted.",
   beta_cannot_redraft_with_participants:
     "People have already registered, so this campaign cannot go back to draft. Pause or close it instead.",
+  /*
+   * The refusal carries the blocker names after a colon, so this prefix match
+   * catches every combination of them. The panel also lists them in full
+   * before the button is pressed; this is the message for somebody who got
+   * there another way.
+   */
+  beta_cannot_open:
+    "Registration cannot open yet. Both Google Play URLs must be set, the final feedback deadline must leave a last-day registrant their full testing period, and the registration window must not already have passed.",
+  beta_optin_count_negative: "A tester count cannot be negative.",
   beta_campaigns_dates_ordered:
     "Those dates do not make a sequence: registration must open before it closes, close on or before the testing deadline, and the final deadline must come last.",
   beta_start_date_in_future: "A testing start date cannot be in the future.",
@@ -73,7 +82,7 @@ function refresh() {
   revalidatePath("/admin/beta/feedback");
   // The participant's own view changes too — a reward decision and a reply are
   // both things somebody is waiting to read.
-  revalidatePath("/beta");
+  revalidatePath("/beta-testers");
 }
 
 export async function markInvited(
@@ -94,22 +103,86 @@ export async function markInvited(
   return { ok: true, count: typeof data === "number" ? data : undefined };
 }
 
-export async function confirmEnrolment(
+/**
+ * ❗ This was `confirmEnrolment`, and the thing it claimed to confirm cannot
+ * be seen.
+ *
+ * It meant "I read the Play Console and this person is opted in". The Console
+ * reports how many testers are opted in and never which ones, so there was no
+ * screen an administrator could have read to fill it in honestly. What it
+ * records now is a moderator's judgement about evidence the PARTICIPANT sent
+ * — a screenshot, a build number, an answer in a feedback thread.
+ *
+ * The aggregate Console figure has its own control: `recordPlayOptInCount`.
+ */
+export async function reviewEvidence(
   participantIds: string[],
-  confirmed: boolean,
+  reviewed: boolean,
 ): Promise<AdminBetaResult> {
   await requireModerator();
 
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("admin_beta_confirm_enrolment", {
+  const { data, error } = await supabase.rpc("admin_beta_review_evidence", {
     p_participants: participantIds,
-    p_confirmed: confirmed,
+    p_reviewed: reviewed,
   });
 
   if (error) return { ok: false, message: describe(error) };
 
   refresh();
   return { ok: true, count: typeof data === "number" ? data : undefined };
+}
+
+/**
+ * The one number the Play Console actually gives up about testers.
+ *
+ * Typed by a moderator who has just looked at Testing → Closed testing →
+ * Testers. Stored on the campaign with the moment it was read, because it is
+ * a reading of somebody else's page and is stale the instant it is saved.
+ */
+export async function recordPlayOptInCount(
+  count: number | null,
+): Promise<AdminBetaResult> {
+  await requireModerator();
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_beta_record_play_optin_count", {
+    p_count: count,
+  });
+
+  if (error) return { ok: false, message: describe(error) };
+
+  refresh();
+  return { ok: true };
+}
+
+/**
+ * Recording a withdrawal somebody reported out of band, or reversing one.
+ *
+ * Reversal is the reason this exists in both directions:
+ * `beta_participants_one_per_member` means somebody who taps Leave by mistake
+ * cannot simply register again, so without a way back a mis-tap would be
+ * final. Rewards already approved are untouched either way — withdrawal has
+ * never been the mechanism for taking one back, and `reviewReward` still is.
+ */
+export async function setParticipantWithdrawn(
+  participantId: string,
+  withdrawn: boolean,
+  note?: string,
+): Promise<AdminBetaResult> {
+  await requireModerator();
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_beta_set_withdrawn", {
+    p_participant: participantId,
+    p_withdrawn: withdrawn,
+    p_note: note ?? undefined,
+  });
+
+  if (error) return { ok: false, message: describe(error) };
+
+  refresh();
+  return { ok: true };
 }
 
 export async function setTestingStart(

@@ -1373,10 +1373,19 @@ export const en = {
    * programme does not need.
    *
    * The dashboard strings are written around one rule: never claim Eraya
-   * knows something it does not. `evidenceYouSaid`, `evidenceWeConfirmed` and
-   * `evidenceWeSaw` are three different sentences because they are three
-   * different kinds of knowledge, and the migration keeps them in three
-   * different columns for the same reason.
+   * knows something it does not. `evidenceYouSaid`, `evidenceWeAddedYou`,
+   * `evidenceWeReviewed` and `evidenceWeSaw` are four different sentences
+   * because they are four different kinds of knowledge, and the migration
+   * keeps them in four different columns for the same reason.
+   *
+   * ❗ There used to be an `evidenceWeConfirmed` — "we confirmed this" —
+   * rendered where a moderator had ticked a box meaning the Play Console
+   * showed somebody opted in. The Console does not show that: it reports how
+   * MANY testers are opted in and never which. The string was removed rather
+   * than reworded, because a sentence that confident will find its way back
+   * onto a screen it is not true of. `evidenceNotProofOfPlay` is the other
+   * half of the same correction: an Android session is not evidence the app
+   * came from Google Play.
    */
   beta: {
     nav: "Beta programme",
@@ -1408,6 +1417,8 @@ export const en = {
       "The {months} months begin when Premium is ready and your reward is switched on — not when you register. None of it is spent waiting.",
     rewardNotYet:
       "Premium is not on sale yet. We would rather say so plainly than let you assume it is available today.",
+    rewardWhatPremiumIs:
+      "Premium today means fifteen profile reverts a session instead of three. More is planned, and we would rather tell you what it is now than let you imagine a longer list.",
 
     datesTitle: "The dates",
     datesNote: "All times are Indian Standard Time.",
@@ -1480,6 +1491,8 @@ export const en = {
     dashDeadline: "Final feedback is due by {date}",
     dashPastDeadline:
       "The deadline for this programme has passed. Thank you for taking part — nothing more is needed from you.",
+    dashWithdrawn:
+      "You left this programme on {date}. Nothing more is needed from you, and nothing has been deleted.",
 
     stepsTitle: "What to do",
     stepWaitTitle: "Wait for your invitation",
@@ -1522,12 +1535,20 @@ export const en = {
 
     evidenceTitle: "What we know, and how",
     evidenceYouSaid: "You told us",
-    evidenceWeConfirmed: "We confirmed this",
+    evidenceWeAddedYou: "We added you to the Google Play list",
+    evidenceWeReviewed: "We looked at what you sent us",
+    evidenceWeSetThis: "We set this date",
     evidenceWeSaw: "We have seen the app open on {days} days",
     evidenceWeSawNone: "We have not seen the app open yet",
     evidenceNotYet: "Not yet",
+    evidenceWeSawSplit:
+      "Android on {android} of those days, the website on {web}",
+    evidenceOnlyInWindow:
+      "Only days inside your testing period are counted. Anything you did on Eraya before it started is not part of this programme.",
+    evidenceNotProofOfPlay:
+      "Opening the Android app does not tell us it came from Google Play. The Play version and the version from this website look exactly the same to us.",
     evidenceCannotCheck:
-      "Eraya cannot see Google Play. We cannot check by ourselves whether you are still in the test, so we go by what you tell us and by a moderator looking at the Console. Please stay in the test until the programme ends.",
+      "Eraya cannot see Google Play. The Play Console tells us how many testers are opted in and never which ones, so we go by what you tell us and by anything you send us. Please stay in the test until the programme ends.",
 
     feedbackTitle: "Send feedback",
     feedbackLede:
@@ -1584,6 +1605,21 @@ export const en = {
     rewardActivated: "Your {months} months of Premium are live.",
     rewardRevoked: "This reward was withdrawn.",
     rewardReason: "Reason given: {reason}",
+    rewardKeptAfterWithdrawal:
+      "You left the programme, and this reward is still yours. It was earned before you left.",
+    withdrawLede: "You can stop taking part at any time.",
+    withdrawCta: "Leave the programme",
+    withdrawConfirmTitle: "Leaving the beta programme",
+    withdrawEffectUnfinished:
+      "If you have not finished the steps, the reward can no longer be earned. Nobody will ask you for anything else.",
+    withdrawEffectApproved:
+      "A reward already approved stays yours. Leaving does not take it back.",
+    withdrawEffectNothingDeleted:
+      "Nothing is deleted. Your Eraya account, your profile and the feedback you have already sent are untouched.",
+    withdrawEffectPlay:
+      "We cannot take you out of the test on Google Play. If you want to leave that too, do it in the Play store.",
+    withdrawConfirmCta: "Yes, leave the programme",
+    withdrawCancel: "Stay in the programme",
 
     errorNotSignedIn: "Please sign in and try again.",
     errorNotOpen: "Registration is not open just now.",
@@ -1603,6 +1639,7 @@ export const en = {
     errorTestingNotFinished:
       "The final write-up unlocks once your testing days are complete.",
     errorFinalAlready: "You have already sent your final write-up.",
+    errorWithdrawNotConfirmed: "Please confirm before leaving the programme.",
     errorScreenshotUpload:
       "That image could not be uploaded. Your feedback has not been sent — please try again, or send it without the screenshot.",
     errorGeneric: "That did not go through. Nothing has changed — please try again.",

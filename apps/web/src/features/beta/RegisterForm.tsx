@@ -63,19 +63,20 @@ export function RegisterForm({
       /*
        * ❗ Both, and in this order.
        *
-       * `push` moves them to `/beta`, which is where their dashboard now is.
-       * The first version of this called `refresh()` alone, on the reasoning
-       * that `/beta` renders differently for a participant -- true, and
-       * irrelevant, because the person is standing on `/beta/register`. What
-       * it actually did was re-render the form they had just submitted, with
-       * no confirmation and no sign anything had happened. Found by filling
-       * the form in a browser; no type, lint or build could have seen it.
+       * `push` moves them to `/beta-testers`, which is where their dashboard
+       * now is. The first version of this called `refresh()` alone, on the
+       * reasoning that the portal renders differently for a participant --
+       * true, and irrelevant, because the person is standing on
+       * `/beta-testers/register`. What it actually did was re-render the form
+       * they had just submitted, with no confirmation and no sign anything
+       * had happened. Found by filling the form in a browser; no type, lint
+       * or build could have seen it.
        *
-       * `refresh()` after it, because the server components on `/beta` are
+       * `refresh()` after it, because the portal's server components are
        * cached for this navigation and would otherwise render the state from
        * before the registration -- the landing page, again.
        */
-      router.push("/beta");
+      router.push("/beta-testers");
       router.refresh();
     });
   }

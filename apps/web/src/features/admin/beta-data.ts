@@ -48,6 +48,13 @@ export type AdminCampaign = {
   playInstallUrl: string | null;
   instructionsNote: string | null;
   termsVersion: string;
+  /**
+   * The aggregate opted-in tester count a moderator read in the Play Console,
+   * and when they read it. The Console reports no per-tester status, so this
+   * is the only Play-side figure that exists.
+   */
+  playOptInCount: number | null;
+  playOptInCountAt: string | null;
 };
 
 export type AdminOverview = {
@@ -59,7 +66,11 @@ export type AdminOverview = {
     invited: number;
     reportedEnrolled: number;
     reportedInstalled: number;
-    confirmedEnrolled: number;
+    /** A moderator reviewed evidence the participant supplied. Not a Play
+        Console reading — the Console has no per-tester status to read. */
+    evidenceReviewed: number;
+    existingAccounts: number;
+    newAccounts: number;
     testingNow: number;
     observedActive: number;
     awaitingReview: number;
@@ -73,6 +84,15 @@ export type AdminOverview = {
     unanswered: number;
     withScreenshot: number;
   };
+  /** How many registrations arrived on each campaign link, keyed by the
+      stored `recruitment_source` and including `unknown`. */
+  bySource: Record<string, number>;
+  /**
+   * Everything that must be settled before registration may open. Empty means
+   * the Open button is safe to offer; `admin_beta_set_status` refuses while
+   * it is not, so the screen and the database cannot disagree about it.
+   */
+  openBlockers: string[];
   /** False until Premium exists. The screen says so rather than offering a
       button that `admin_beta_activate_reward` would refuse. */
   activationEnabled: boolean;
@@ -85,7 +105,9 @@ const EMPTY_COUNTS: AdminOverview["counts"] = {
   invited: 0,
   reportedEnrolled: 0,
   reportedInstalled: 0,
-  confirmedEnrolled: 0,
+  evidenceReviewed: 0,
+  existingAccounts: 0,
+  newAccounts: 0,
   testingNow: 0,
   observedActive: 0,
   awaitingReview: 0,
@@ -125,7 +147,27 @@ function readCampaign(raw: unknown): AdminCampaign | null {
     playInstallUrl: asText(c.play_install_url),
     instructionsNote: asText(c.instructions_note),
     termsVersion: String(c.terms_version ?? ""),
+    playOptInCount:
+      c.play_optin_count === null || c.play_optin_count === undefined
+        ? null
+        : asNumber(c.play_optin_count),
+    playOptInCountAt: asText(c.play_optin_count_at),
   };
+}
+
+/**
+ * `{instagram: 4, unknown: 1}`, narrowed.
+ *
+ * Keys this deploy does not recognise are kept rather than dropped. The list
+ * they come from is a database check constraint, so a value the website has
+ * not heard of is still a real registration, and a breakdown that silently
+ * omitted it would not add up to the total beside it.
+ */
+function readSourceCounts(raw: unknown): Record<string, number> {
+  const dict = asDict(raw);
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(dict)) out[key] = asNumber(value);
+  return out;
 }
 
 /**
@@ -155,7 +197,9 @@ export async function loadBetaOverview(): Promise<AdminOverview | null> {
       invited: asNumber(counts.invited),
       reportedEnrolled: asNumber(counts.reported_enrolled),
       reportedInstalled: asNumber(counts.reported_installed),
-      confirmedEnrolled: asNumber(counts.confirmed_enrolled),
+      evidenceReviewed: asNumber(counts.evidence_reviewed),
+      existingAccounts: asNumber(counts.existing_accounts),
+      newAccounts: asNumber(counts.new_accounts),
       testingNow: asNumber(counts.testing_now),
       observedActive: asNumber(counts.observed_active),
       awaitingReview: asNumber(counts.awaiting_review),
@@ -169,6 +213,16 @@ export async function loadBetaOverview(): Promise<AdminOverview | null> {
       unanswered: asNumber(feedback.unanswered),
       withScreenshot: asNumber(feedback.with_screenshot),
     },
+    bySource: readSourceCounts(counts.by_source),
+    /*
+     * ❗ An unreadable `open_blockers` becomes a synthetic entry, never an
+     * empty array. Empty means "nothing is stopping you opening
+     * registration", and answering that from a failed read is exactly how a
+     * campaign gets opened with no Play links in it.
+     */
+    openBlockers: Array.isArray(d.open_blockers)
+      ? d.open_blockers.filter((item): item is string => typeof item === "string")
+      : ["unreadable"],
     activationEnabled: asBoolean(d.activation_enabled),
   };
 }
@@ -180,12 +234,15 @@ export type AdminParticipant = {
   playEmail: string;
   registeredAt: string;
   invitedAt: string | null;
-  enrolmentConfirmedAt: string | null;
+  evidenceReviewedAt: string | null;
   enrolmentSelfReportedAt: string | null;
   installSelfReportedAt: string | null;
   testingStartedOn: string | null;
   testingStartSource: string | null;
   withdrawnAt: string | null;
+  withdrawnSource: string | null;
+  recruitmentSource: string;
+  accountCreatedAt: string | null;
   adminNote: string | null;
   state: ParticipantState | null;
 };
@@ -197,6 +254,9 @@ export const PARTICIPANT_FILTERS = [
   "reported_enrolled",
   "reported_installed",
   "testing",
+  "evidence_reviewed",
+  "existing_accounts",
+  "new_accounts",
   "awaiting_review",
   "approved",
   "declined",
@@ -211,6 +271,9 @@ export async function listBetaParticipants(options: {
   filter: ParticipantFilter;
   search: string | null;
   page: number;
+  /** One of the listed channels, or null for every source. Narrowed again in
+      SQL, so an unrecognised value filters nothing rather than erroring. */
+  source?: string | null;
 }): Promise<{ rows: AdminParticipant[]; total: number }> {
   const supabase = await createClient();
 
@@ -219,6 +282,7 @@ export async function listBetaParticipants(options: {
     p_search: options.search ?? undefined,
     p_limit: PAGE_SIZE,
     p_offset: Math.max(0, options.page - 1) * PAGE_SIZE,
+    p_source: options.source ?? undefined,
   });
 
   if (error || !Array.isArray(data)) return { rows: [], total: 0 };
@@ -234,12 +298,15 @@ export async function listBetaParticipants(options: {
       playEmail: String(row.play_email),
       registeredAt: String(row.registered_at),
       invitedAt: asText(row.invited_at),
-      enrolmentConfirmedAt: asText(row.enrolment_confirmed_at),
+      evidenceReviewedAt: asText(row.evidence_reviewed_at),
       enrolmentSelfReportedAt: asText(row.enrolment_self_reported_at),
       installSelfReportedAt: asText(row.install_self_reported_at),
       testingStartedOn: asText(row.testing_started_on),
       testingStartSource: asText(row.testing_start_source),
       withdrawnAt: asText(row.withdrawn_at),
+      withdrawnSource: asText(row.withdrawn_source),
+      recruitmentSource: asText(row.recruitment_source) ?? "unknown",
+      accountCreatedAt: asText(row.account_created_at),
       adminNote: asText(row.admin_note),
       state: readParticipantState(row.state),
     })),

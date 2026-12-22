@@ -103,11 +103,51 @@ export type PublicCampaign = {
   termsVersion: string;
 };
 
+/**
+ * How a registration came about.
+ *
+ * `accountOrigin` is derived in SQL from one snapshot timestamp and the
+ * campaign's opening date — see `beta_participant_state` for the three rules.
+ * It describes the registration and is never written back to the profile.
+ */
+export type ParticipantRecruitment = {
+  source: string;
+  accountCreatedAt: string | null;
+  accountOrigin:
+    | "existing"
+    | "joined_to_register"
+    | "joined_during_campaign"
+    | "unknown";
+  priorAccount: boolean;
+};
+
+/**
+ * Days the app was opened inside the testing window, split by platform.
+ *
+ * ❗ `days` is distinct calendar days across every platform, not the sum of
+ * the per-platform counts: one Tuesday with both the app and the website open
+ * is one day of testing. And all of it is zero until a testing start date
+ * exists, because activity from before somebody joined the programme is not
+ * participation in it.
+ */
+export type ObservedActivity = {
+  days: number;
+  androidDays: number;
+  webDays: number;
+  iosDays: number;
+  /** Sessions whose client sent no recognised platform. Counted, not guessed. */
+  unattributedDays: number;
+  lastSeenAt: string | null;
+  windowFrom: string | null;
+  windowTo: string | null;
+};
+
 export type ParticipantState = {
   participantId: string;
   registeredAt: string;
   playEmail: string;
   withdrawnAt: string | null;
+  withdrawnSource: "participant" | "administrator" | null;
   terms: {
     minTestingDays: number;
     minInterimDays: number;
@@ -115,12 +155,21 @@ export type ParticipantState = {
     rewardMonths: number;
     finalDeadline: string;
   };
+  recruitment: ParticipantRecruitment;
   /** What the participant told us. Their word, kept as their word. */
   selfReported: { enrolledAt: string | null; installedAt: string | null };
-  /** What a moderator did and saw. */
-  administrator: { invitedAt: string | null; enrolmentConfirmedAt: string | null };
-  /** What Eraya observed: days the Android app was opened. Not Play opt-in. */
-  observed: { days: number; lastSeenAt: string | null };
+  /**
+   * What a moderator did, and what they reviewed.
+   *
+   * `invitedAt` is an act — this address was added to Google's tester list —
+   * and is no evidence that anybody opted in. `evidenceReviewedAt` is a
+   * judgement about something the PARTICIPANT supplied. Neither is a Play
+   * Console reading: the Console reports an aggregate opted-in count and no
+   * per-tester status at all.
+   */
+  administrator: { invitedAt: string | null; evidenceReviewedAt: string | null };
+  /** What Eraya observed. Evidence of use, never of Play opt-in. */
+  observed: ObservedActivity;
   testing: {
     startedOn: string | null;
     startSource: "self_reported" | "administrator" | null;
@@ -251,14 +300,19 @@ export function readParticipantState(raw: unknown): ParticipantState | null {
   const testing = asDict(d.testing);
   const feedback = asDict(d.feedback);
   const reward = asDict(d.reward);
+  const recruitment = asDict(d.recruitment);
 
   const source = asText(testing.start_source);
+  const leftBy = asText(d.withdrawn_source);
+  const origin = asText(recruitment.account_origin);
 
   return {
     participantId: id,
     registeredAt: asText(d.registered_at) ?? "",
     playEmail: asText(d.play_email) ?? "",
     withdrawnAt: asText(d.withdrawn_at),
+    withdrawnSource:
+      leftBy === "participant" || leftBy === "administrator" ? leftBy : null,
     terms: {
       minTestingDays: asNumber(terms.min_testing_days, 14),
       minInterimDays: asNumber(terms.min_interim_days, 3),
@@ -266,17 +320,40 @@ export function readParticipantState(raw: unknown): ParticipantState | null {
       rewardMonths: asNumber(terms.reward_months, 12),
       finalDeadline: asText(terms.final_deadline) ?? "",
     },
+    recruitment: {
+      source: asText(recruitment.source) ?? "unknown",
+      accountCreatedAt: asText(recruitment.account_created_at),
+      /*
+       * An unrecognised origin reads as `unknown`, not as `existing`. The
+       * classification decides nothing a participant can feel, but it is
+       * shown to an operator, and a narrowing that guessed would make the
+       * breakdown quietly wrong rather than visibly incomplete.
+       */
+      accountOrigin:
+        origin === "existing" ||
+        origin === "joined_to_register" ||
+        origin === "joined_during_campaign"
+          ? origin
+          : "unknown",
+      priorAccount: asBoolean(recruitment.prior_account),
+    },
     selfReported: {
       enrolledAt: asText(self.enrolled_at),
       installedAt: asText(self.installed_at),
     },
     administrator: {
       invitedAt: asText(admin.invited_at),
-      enrolmentConfirmedAt: asText(admin.enrolment_confirmed_at),
+      evidenceReviewedAt: asText(admin.evidence_reviewed_at),
     },
     observed: {
       days: asNumber(observed.days),
+      androidDays: asNumber(observed.android_days),
+      webDays: asNumber(observed.web_days),
+      iosDays: asNumber(observed.ios_days),
+      unattributedDays: asNumber(observed.unattributed_days),
       lastSeenAt: asText(observed.last_seen_at),
+      windowFrom: asText(observed.window_from),
+      windowTo: asText(observed.window_to),
     },
     testing: {
       startedOn: asText(testing.started_on),

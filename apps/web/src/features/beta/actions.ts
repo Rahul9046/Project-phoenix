@@ -1,11 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 
 import type { TranslationKey } from "@eraya/i18n";
 
 import { createClient } from "@/lib/supabase/server";
 import { betaErrorKey } from "@/features/beta/errors";
+import { BETA_SOURCE_COOKIE, normaliseSource } from "@/features/beta/source";
 import {
   FEEDBACK_CATEGORIES,
   FEEDBACK_SEVERITIES,
@@ -14,7 +16,7 @@ import {
 } from "@/features/beta/types";
 
 /**
- * The three things a participant can do.
+ * The four things a participant can do.
  *
  * Every one of them is a thin wrapper. The rules -- the registration window,
  * the campaign status, the deadline, the rate limit, the duplicate checks --
@@ -42,6 +44,24 @@ function failure(error: { message?: string } | null): BetaResult {
 export async function registerForBeta(form: FormData): Promise<BetaResult> {
   const supabase = await createClient();
 
+  /*
+   * ❗ The recruitment source is read from the COOKIE, never from the form.
+   *
+   * Not a security property -- a member can set their own cookie as easily as
+   * they can edit a hidden field, and `beta_register` narrows whatever
+   * arrives to the same closed list either way. It is a correctness one: the
+   * cookie was written when they first arrived on a campaign link, and a
+   * hidden field would be written by whichever page happened to render the
+   * form, which after a sign-up detour is not the page that knew where they
+   * came from.
+   *
+   * `undefined` when there is no cookie, so the RPC's own default applies and
+   * the row records `unknown` -- which is the true answer for somebody who
+   * found the programme without a campaign link.
+   */
+  const jar = await cookies();
+  const source = normaliseSource(jar.get(BETA_SOURCE_COOKIE)?.value);
+
   const { error } = await supabase.rpc("beta_register", {
     p_play_email: String(form.get("playEmail") ?? "").trim().toLowerCase(),
     p_android: form.get("android") === "on",
@@ -54,11 +74,44 @@ export async function registerForBeta(form: FormData): Promise<BetaResult> {
      * recording an acceptance of words that were never on the screen.
      */
     p_terms_version: String(form.get("termsVersion") ?? ""),
+    p_source: source ?? undefined,
   });
 
   if (error) return failure(error);
 
-  revalidatePath("/beta");
+  revalidatePath("/beta-testers");
+  return { ok: true };
+}
+
+/**
+ * Leaving the programme.
+ *
+ * ---------------------------------------------------------------------------
+ * The confirmation is the point, and it is not here
+ * ---------------------------------------------------------------------------
+ * `WithdrawPanel` makes somebody type nothing and click twice, which is a
+ * courtesy. `beta_withdraw(p_confirm => true)` is the rule: the function
+ * refuses a call without it, so a mis-wired button, a prefetch, or a direct
+ * POST at this action with an empty body cannot take somebody out of a
+ * programme they are halfway through.
+ *
+ * What withdrawal does and does not do is set out on the function. The two
+ * worth repeating where a reader of the website will find them: a reward
+ * already approved or activated is untouched, and nobody is removed from
+ * Google Play's tester list -- Eraya cannot do that and would not do it
+ * silently if it could.
+ */
+export async function withdrawFromBeta(confirmed: boolean): Promise<BetaResult> {
+  if (confirmed !== true) {
+    return { ok: false, messageKey: "beta.errorWithdrawNotConfirmed" };
+  }
+
+  const supabase = await createClient();
+
+  const { error } = await supabase.rpc("beta_withdraw", { p_confirm: true });
+  if (error) return failure(error);
+
+  revalidatePath("/beta-testers");
   return { ok: true };
 }
 
@@ -70,7 +123,7 @@ export async function reportBetaStep(
   const { error } = await supabase.rpc("beta_report_step", { p_step: step });
   if (error) return failure(error);
 
-  revalidatePath("/beta");
+  revalidatePath("/beta-testers");
   return { ok: true };
 }
 
@@ -162,6 +215,6 @@ export async function submitBetaFeedback(form: FormData): Promise<BetaResult> {
     return failure(error);
   }
 
-  revalidatePath("/beta");
+  revalidatePath("/beta-testers");
   return { ok: true };
 }

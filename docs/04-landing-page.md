@@ -189,7 +189,7 @@ that accounts are not open yet instead of showing a form that cannot work.
 group so it gets no header, footer or navigation. Somebody arriving from a link
 in a bio has been asked to do one thing. It carries the download, the
 Android-only line, and three sentences about what the install looks like.
-`/beta` is the address it used to have and 308s here.
+`/beta` is the address it used to have and still 308s here. The beta testers programme lives at `/beta-testers`, deliberately not at `/beta`.
 
 ## Deliberate omissions
 

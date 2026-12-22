@@ -229,7 +229,7 @@ const MUTATIONS = [
     sql: `
       create or replace function public.beta_register(
         p_play_email text, p_android boolean, p_adult boolean,
-        p_india boolean, p_terms_version text)
+        p_india boolean, p_terms_version text, p_source text default null)
       returns uuid language plpgsql security definer set search_path = public as $fn$
       declare
         me uuid := (select auth.uid());
@@ -274,10 +274,15 @@ const MUTATIONS = [
           confirmed_android, confirmed_adult, confirmed_play_india,
           accepted_terms_version,
           agreed_min_testing_days, agreed_min_interim_days,
-          agreed_final_feedback, agreed_reward_months, agreed_final_deadline)
+          agreed_final_feedback, agreed_reward_months, agreed_final_deadline,
+          recruitment_source, account_created_at)
         values (c.id, me, email, true, true, true, c.terms_version,
           c.min_testing_days, c.min_interim_feedback_days,
-          c.final_feedback_required, c.reward_months, c.final_feedback_deadline)
+          c.final_feedback_required, c.reward_months, c.final_feedback_deadline,
+          case when lower(btrim(coalesce(p_source, ''))) in
+                 ('instagram','website','invite','whatsapp','email','other')
+               then lower(btrim(p_source)) else 'unknown' end,
+          coalesce((select pr.created_at from public.profiles pr where pr.id = me), now()))
         returning id into new_id;
         return new_id;
       exception
@@ -342,7 +347,7 @@ const MUTATIONS = [
     sql: `
       create or replace function public.beta_register(
         p_play_email text, p_android boolean, p_adult boolean,
-        p_india boolean, p_terms_version text)
+        p_india boolean, p_terms_version text, p_source text default null)
       returns uuid language plpgsql security definer set search_path = public as $fn$
       declare
         me uuid := (select auth.uid());
@@ -381,10 +386,15 @@ const MUTATIONS = [
           confirmed_android, confirmed_adult, confirmed_play_india,
           accepted_terms_version,
           agreed_min_testing_days, agreed_min_interim_days,
-          agreed_final_feedback, agreed_reward_months, agreed_final_deadline)
+          agreed_final_feedback, agreed_reward_months, agreed_final_deadline,
+          recruitment_source, account_created_at)
         values (c.id, me, email, true, true, true, c.terms_version,
           c.min_testing_days, c.min_interim_feedback_days,
-          c.final_feedback_required, c.reward_months, c.final_feedback_deadline)
+          c.final_feedback_required, c.reward_months, c.final_feedback_deadline,
+          case when lower(btrim(coalesce(p_source, ''))) in
+                 ('instagram','website','invite','whatsapp','email','other')
+               then lower(btrim(p_source)) else 'unknown' end,
+          coalesce((select pr.created_at from public.profiles pr where pr.id = me), now()))
         returning id into new_id;
         return new_id;
       exception
@@ -443,6 +453,7 @@ const MUTATIONS = [
       returns jsonb language plpgsql stable security definer set search_path = public as $fn$
       declare
         pt public.beta_participants%rowtype;
+        camp public.beta_campaigns%rowtype;
         terms jsonb;
         today_ist date := (now() at time zone 'Asia/Kolkata')::date;
         interim_days integer;
@@ -454,9 +465,12 @@ const MUTATIONS = [
         observed jsonb;
         reward_row public.beta_rewards%rowtype;
         ready boolean;
+        account_age_hours numeric;
+        account_origin text;
       begin
         select * into pt from public.beta_participants where id = p_participant;
         if not found then return null; end if;
+        select * into camp from public.beta_campaigns where id = pt.campaign_id;
         terms := public.beta_agreed_terms(p_participant);
         -- ❗ THE MUTATION: count(*) rather than count(distinct submitted_on).
         select count(*)::integer into interim_days from public.beta_feedback f
@@ -464,45 +478,65 @@ const MUTATIONS = [
         select f.submitted_at into final_at from public.beta_feedback f
          where f.participant_id = p_participant and f.kind = 'final' limit 1;
         days_tested := case when pt.testing_started_on is null then 0
-          else greatest(0, (today_ist - pt.testing_started_on) + 1) end;
+          else greatest(0, today_ist - pt.testing_started_on) end;
         testing_done := pt.testing_started_on is not null
-          and days_tested >= (terms ->> 'min_testing_days')::integer;
+                        and days_tested >= (terms ->> 'min_testing_days')::integer;
         interim_done := interim_days >= (terms ->> 'min_interim_days')::integer;
-        final_done := (final_at is not null)
-          or not (terms ->> 'final_feedback_required')::boolean;
-        observed := public.beta_observed_android(pt.profile_id, pt.testing_started_on);
+        final_done   := (final_at is not null)
+                        or not (terms ->> 'final_feedback_required')::boolean;
+        observed := public.beta_observed_activity(pt.profile_id, pt.testing_started_on,
+                      (terms ->> 'final_deadline')::timestamptz);
+        account_age_hours := extract(epoch from (pt.registered_at - pt.account_created_at)) / 3600.0;
+        account_origin := case
+          when camp.id is null then 'unknown'
+          when pt.account_created_at < camp.registration_opens_at then 'existing'
+          when account_age_hours <= 24 then 'joined_to_register'
+          else 'joined_during_campaign' end;
         select * into reward_row from public.beta_rewards where participant_id = p_participant;
-        ready := pt.withdrawn_at is null and pt.install_self_reported_at is not null
-          and testing_done and interim_done and final_done;
+        ready := pt.withdrawn_at is null
+                 and pt.install_self_reported_at is not null
+                 and testing_done and interim_done and final_done;
         return jsonb_build_object(
           'participant_id', pt.id, 'campaign_id', pt.campaign_id,
           'registered_at', pt.registered_at, 'play_email', pt.play_email,
-          'withdrawn_at', pt.withdrawn_at, 'terms', terms,
-          'accepted_terms_version', pt.accepted_terms_version,
-          'self_reported', jsonb_build_object('enrolled_at', pt.enrolment_self_reported_at,
+          'withdrawn_at', pt.withdrawn_at, 'withdrawn_source', pt.withdrawn_source,
+          'terms', terms, 'accepted_terms_version', pt.accepted_terms_version,
+          'recruitment', jsonb_build_object(
+            'source', pt.recruitment_source,
+            'account_created_at', pt.account_created_at,
+            'account_origin', account_origin,
+            'prior_account', account_origin = 'existing'),
+          'self_reported', jsonb_build_object(
+            'enrolled_at', pt.enrolment_self_reported_at,
             'installed_at', pt.install_self_reported_at),
-          'administrator', jsonb_build_object('invited_at', pt.invited_at,
-            'enrolment_confirmed_at', pt.enrolment_confirmed_at),
+          'administrator', jsonb_build_object(
+            'invited_at', pt.invited_at,
+            'evidence_reviewed_at', pt.evidence_reviewed_at),
           'observed', observed,
-          'testing', jsonb_build_object('started_on', pt.testing_started_on,
-            'start_source', pt.testing_start_source, 'days_done', days_tested,
-            'days_needed', (terms ->> 'min_testing_days')::integer, 'complete', testing_done),
-          'feedback', jsonb_build_object('interim_days', interim_days,
+          'testing', jsonb_build_object(
+            'started_on', pt.testing_started_on,
+            'start_source', pt.testing_start_source,
+            'days_done', days_tested,
+            'days_needed', (terms ->> 'min_testing_days')::integer,
+            'complete', testing_done),
+          'feedback', jsonb_build_object(
+            'interim_days', interim_days,
             'interim_needed', (terms ->> 'min_interim_days')::integer,
             'interim_complete', interim_done,
             'final_required', (terms ->> 'final_feedback_required')::boolean,
-            'final_at', final_at, 'final_complete', final_done,
+            'final_at', final_at,
+            'final_complete', final_done,
             'final_open', testing_done and final_at is null
-              and now() <= (terms ->> 'final_deadline')::timestamptz,
+                          and now() <= (terms ->> 'final_deadline')::timestamptz,
             'deadline', (terms ->> 'final_deadline')::timestamptz,
             'past_deadline', now() > (terms ->> 'final_deadline')::timestamptz),
           'ready_for_review', ready,
           'reward', case when reward_row.id is null then
             jsonb_build_object('status', case when ready then 'awaiting_review' else 'not_yet' end,
-              'months', (terms ->> 'reward_months')::integer)
+                               'months', (terms ->> 'reward_months')::integer)
             else jsonb_build_object('status', reward_row.status, 'months', reward_row.months,
-              'decided_at', reward_row.decided_at, 'note', reward_row.decision_note,
-              'activated_at', reward_row.activated_at) end);
+                               'decided_at', reward_row.decided_at, 'note', reward_row.decision_note,
+                               'activated_at', reward_row.activated_at) end);
       end;
       $fn$;`,
   },
@@ -742,6 +776,466 @@ const MUTATIONS = [
       create unique index if not exists beta_feedback_one_final
         on public.beta_feedback (participant_id) where kind = 'final';`,
   },
+
+  /* ------------------------------------------------------------------ */
+  /* The corrections of 2026-12-21                                        */
+  /* ------------------------------------------------------------------ */
+
+  {
+    name: "observed activity counts everything when there is no testing window",
+    why: "a member of three months who registered yesterday is shown ninety days of testing activity against a programme they have not started — the dashboard's one real number, measuring the wrong thing, and labelled as evidence",
+    /*
+     * One assertion, not two. This mutation restores "a null window means
+     * count everything" and nothing else -- once a start date exists it still
+     * filters on it, so the probe's second observed-window assertion goes on
+     * passing. Listing both here graded a mutation that genuinely works as a
+     * miss, which is the harness lying in the safe direction rather than the
+     * dangerous one, and is still a lie. The lower bound has its own mutation
+     * below.
+     */
+    expect: [
+      "❗ with no testing start date, three weeks of real activity counts as zero",
+    ],
+    sql: `
+      create or replace function public.beta_observed_activity(
+        p_profile uuid, p_from date, p_to timestamptz)
+      returns jsonb language sql stable security definer set search_path = public as $fn$
+        -- ❗ THE MUTATION: a null start means "count everything", and the
+        -- upper bound is ignored.
+        with inside as (
+          select (e.occurred_at at time zone 'UTC')::date as on_day,
+                 e.platform, e.occurred_at
+          from public.product_events e
+          where e.actor = p_profile
+            and e.event = 'session_opened'
+            and (p_from is null
+                 or e.occurred_at >= (p_from::timestamp at time zone 'Asia/Kolkata'))
+        )
+        select jsonb_build_object(
+          'days',          (select count(distinct on_day) from inside),
+          'android_days',  (select count(distinct on_day) from inside where platform = 'android'),
+          'web_days',      (select count(distinct on_day) from inside where platform = 'web'),
+          'ios_days',      (select count(distinct on_day) from inside where platform = 'ios'),
+          'unattributed_days',
+                           (select count(distinct on_day) from inside where platform is null),
+          'last_seen_at',  (select max(occurred_at) from inside),
+          'window_from',   null,
+          'window_to',     p_to);
+      $fn$;`,
+  },
+
+  {
+    name: "observed activity ignores where the testing window starts",
+    why: "the window's upper bound is honoured and its lower bound is not, so a member's entire history before they joined the programme is counted as testing — the half of the window rule the null-window mutation cannot reach",
+    expect: [
+      "❗ and once it starts, activity from before it still counts as zero",
+    ],
+    sql: `
+      create or replace function public.beta_observed_activity(
+        p_profile uuid, p_from date, p_to timestamptz)
+      returns jsonb language sql stable security definer set search_path = public as $fn$
+        with window_bounds as (
+          select case when p_from is null then null
+                      else (p_from::timestamp at time zone 'Asia/Kolkata') end as starts_at,
+                 p_to as ends_at
+        ),
+        inside as (
+          select (e.occurred_at at time zone 'UTC')::date as on_day,
+                 e.platform, e.occurred_at
+          from public.product_events e, window_bounds w
+          where w.starts_at is not null
+            and e.actor = p_profile
+            and e.event = 'session_opened'
+            -- ❗ THE MUTATION: the lower bound is gone.
+            and (w.ends_at is null or e.occurred_at <= w.ends_at)
+        )
+        select jsonb_build_object(
+          'days',          (select count(distinct on_day) from inside),
+          'android_days',  (select count(distinct on_day) from inside where platform = 'android'),
+          'web_days',      (select count(distinct on_day) from inside where platform = 'web'),
+          'ios_days',      (select count(distinct on_day) from inside where platform = 'ios'),
+          'unattributed_days',
+                           (select count(distinct on_day) from inside where platform is null),
+          'last_seen_at',  (select max(occurred_at) from inside),
+          'window_from',   (select starts_at from window_bounds),
+          'window_to',     (select ends_at from window_bounds));
+      $fn$;`,
+  },
+
+  {
+    name: "observed days are the sum of the per-platform counts",
+    why: "one Tuesday with the app and the website open reads as two days of testing, so somebody is credited with a fortnight they did not spend — and the arithmetic looks right in every code review",
+    expect: [
+      "❗ two calendar days, not three, when one of them was two platforms",
+      "❗ which is exactly why the two must never be added together",
+    ],
+    sql: `
+      create or replace function public.beta_observed_activity(
+        p_profile uuid, p_from date, p_to timestamptz)
+      returns jsonb language sql stable security definer set search_path = public as $fn$
+        with window_bounds as (
+          select case when p_from is null then null
+                      else (p_from::timestamp at time zone 'Asia/Kolkata') end as starts_at,
+                 p_to as ends_at
+        ),
+        inside as (
+          select (e.occurred_at at time zone 'UTC')::date as on_day,
+                 e.platform, e.occurred_at
+          from public.product_events e, window_bounds w
+          where w.starts_at is not null
+            and e.actor = p_profile
+            and e.event = 'session_opened'
+            and e.occurred_at >= w.starts_at
+            and (w.ends_at is null or e.occurred_at <= w.ends_at)
+        )
+        select jsonb_build_object(
+          -- ❗ THE MUTATION: the buckets are added instead of the days
+          -- counted once.
+          'days',          (select count(*) from inside),
+          'android_days',  (select count(distinct on_day) from inside where platform = 'android'),
+          'web_days',      (select count(distinct on_day) from inside where platform = 'web'),
+          'ios_days',      (select count(distinct on_day) from inside where platform = 'ios'),
+          'unattributed_days',
+                           (select count(distinct on_day) from inside where platform is null),
+          'last_seen_at',  (select max(occurred_at) from inside),
+          'window_from',   (select starts_at from window_bounds),
+          'window_to',     (select ends_at from window_bounds));
+      $fn$;`,
+  },
+
+  {
+    name: "the testing period is counted inclusively, so thirteen days reads as fourteen",
+    why: "the final write-up opens a day early and a stated requirement of fourteen days is satisfied by thirteen — the exact arithmetic this milestone shipped first, which nobody would find except by counting on a calendar",
+    expect: [
+      "❗ thirteen full days elapsed is 13 and NOT complete",
+      "❗ and a direct submission on day thirteen is refused",
+    ],
+    sql: `
+      create or replace function public.beta_participant_state(p_participant uuid)
+      returns jsonb language plpgsql stable security definer set search_path = public as $fn$
+      declare
+        pt public.beta_participants%rowtype;
+        camp public.beta_campaigns%rowtype;
+        terms jsonb;
+        today_ist date := (now() at time zone 'Asia/Kolkata')::date;
+        interim_days integer;
+        final_at timestamptz;
+        days_tested integer;
+        testing_done boolean;
+        interim_done boolean;
+        final_done boolean;
+        observed jsonb;
+        reward_row public.beta_rewards%rowtype;
+        ready boolean;
+        account_age_hours numeric;
+        account_origin text;
+      begin
+        select * into pt from public.beta_participants where id = p_participant;
+        if not found then return null; end if;
+        select * into camp from public.beta_campaigns where id = pt.campaign_id;
+        terms := public.beta_agreed_terms(p_participant);
+        select count(distinct f.submitted_on)::integer into interim_days
+          from public.beta_feedback f
+         where f.participant_id = p_participant and f.kind = 'interim';
+        select f.submitted_at into final_at from public.beta_feedback f
+         where f.participant_id = p_participant and f.kind = 'final' limit 1;
+
+        -- ❗ THE MUTATION: the inclusive count is back.
+        days_tested := case when pt.testing_started_on is null then 0
+          else greatest(0, (today_ist - pt.testing_started_on) + 1) end;
+
+        testing_done := pt.testing_started_on is not null
+                        and days_tested >= (terms ->> 'min_testing_days')::integer;
+        interim_done := interim_days >= (terms ->> 'min_interim_days')::integer;
+        final_done   := (final_at is not null)
+                        or not (terms ->> 'final_feedback_required')::boolean;
+        observed := public.beta_observed_activity(pt.profile_id, pt.testing_started_on,
+                      (terms ->> 'final_deadline')::timestamptz);
+        account_age_hours := extract(epoch from (pt.registered_at - pt.account_created_at)) / 3600.0;
+        account_origin := case
+          when camp.id is null then 'unknown'
+          when pt.account_created_at < camp.registration_opens_at then 'existing'
+          when account_age_hours <= 24 then 'joined_to_register'
+          else 'joined_during_campaign' end;
+        select * into reward_row from public.beta_rewards where participant_id = p_participant;
+        ready := pt.withdrawn_at is null
+                 and pt.install_self_reported_at is not null
+                 and testing_done and interim_done and final_done;
+        return jsonb_build_object(
+          'participant_id', pt.id, 'campaign_id', pt.campaign_id,
+          'registered_at', pt.registered_at, 'play_email', pt.play_email,
+          'withdrawn_at', pt.withdrawn_at, 'withdrawn_source', pt.withdrawn_source,
+          'terms', terms, 'accepted_terms_version', pt.accepted_terms_version,
+          'recruitment', jsonb_build_object(
+            'source', pt.recruitment_source,
+            'account_created_at', pt.account_created_at,
+            'account_origin', account_origin,
+            'prior_account', account_origin = 'existing'),
+          'self_reported', jsonb_build_object(
+            'enrolled_at', pt.enrolment_self_reported_at,
+            'installed_at', pt.install_self_reported_at),
+          'administrator', jsonb_build_object(
+            'invited_at', pt.invited_at,
+            'evidence_reviewed_at', pt.evidence_reviewed_at),
+          'observed', observed,
+          'testing', jsonb_build_object(
+            'started_on', pt.testing_started_on,
+            'start_source', pt.testing_start_source,
+            'days_done', days_tested,
+            'days_needed', (terms ->> 'min_testing_days')::integer,
+            'complete', testing_done),
+          'feedback', jsonb_build_object(
+            'interim_days', interim_days,
+            'interim_needed', (terms ->> 'min_interim_days')::integer,
+            'interim_complete', interim_done,
+            'final_required', (terms ->> 'final_feedback_required')::boolean,
+            'final_at', final_at,
+            'final_complete', final_done,
+            'final_open', testing_done and final_at is null
+                          and now() <= (terms ->> 'final_deadline')::timestamptz,
+            'deadline', (terms ->> 'final_deadline')::timestamptz,
+            'past_deadline', now() > (terms ->> 'final_deadline')::timestamptz),
+          'ready_for_review', ready,
+          'reward', case when reward_row.id is null then
+            jsonb_build_object('status', case when ready then 'awaiting_review' else 'not_yet' end,
+                               'months', (terms ->> 'reward_months')::integer)
+            else jsonb_build_object('status', reward_row.status, 'months', reward_row.months,
+                               'decided_at', reward_row.decided_at, 'note', reward_row.decision_note,
+                               'activated_at', reward_row.activated_at) end);
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "withdrawing needs no confirmation",
+    why: "a prefetch, a mis-wired button or a stray POST takes somebody out of a programme they are nine days into — and `beta_participants_one_per_member` means they cannot simply rejoin",
+    expect: ["❗ withdrawing without an explicit confirmation is refused"],
+    sql: `
+      create or replace function public.beta_withdraw(p_confirm boolean default false)
+      returns jsonb language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        pt public.beta_participants%rowtype;
+      begin
+        if me is null then raise exception 'beta_not_signed_in'; end if;
+        -- ❗ THE MUTATION: the confirmation is not required.
+        select p.* into pt from public.beta_participants p
+          join public.beta_campaigns c on c.id = p.campaign_id
+         where p.profile_id = me and c.is_current for update of p;
+        if not found then raise exception 'beta_not_registered'; end if;
+        if pt.withdrawn_at is not null then
+          return public.beta_participant_state(pt.id);
+        end if;
+        update public.beta_participants
+           set withdrawn_at = now(), withdrawn_source = 'participant'
+         where id = pt.id;
+        insert into public.beta_events (campaign_id, participant_id, event, actor, note)
+        values (pt.campaign_id, pt.id, 'withdrew', me, 'participant');
+        return public.beta_participant_state(pt.id);
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "withdrawing revokes a reward that was already earned",
+    why: "leaving becomes a penalty the terms do not provide for: somebody who finished the programme, was approved, and then stopped testing loses what they were owed — and loses it silently, with no decision and no reason recorded",
+    expect: [
+      "❗ and the reward already activated is untouched",
+      "❗ so the complimentary membership survives leaving the programme",
+    ],
+    sql: `
+      create or replace function public.beta_withdraw(p_confirm boolean default false)
+      returns jsonb language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        pt public.beta_participants%rowtype;
+      begin
+        if me is null then raise exception 'beta_not_signed_in'; end if;
+        if p_confirm is not true then raise exception 'beta_withdrawal_not_confirmed'; end if;
+        select p.* into pt from public.beta_participants p
+          join public.beta_campaigns c on c.id = p.campaign_id
+         where p.profile_id = me and c.is_current for update of p;
+        if not found then raise exception 'beta_not_registered'; end if;
+        if pt.withdrawn_at is not null then
+          return public.beta_participant_state(pt.id);
+        end if;
+        update public.beta_participants
+           set withdrawn_at = now(), withdrawn_source = 'participant'
+         where id = pt.id;
+        -- ❗ THE MUTATION: the reward goes with them.
+        --
+        -- activated_at and subscription_id are cleared alongside the
+        -- status because beta_rewards_activation_complete requires
+        -- (status = 'activated') = (activated_at is not null). Leaving them
+        -- set made the UPDATE raise, so beta_withdraw failed outright and
+        -- the probe failed "a confirmed withdrawal is accepted" instead of the
+        -- assertion about the reward -- a mutation that broke the wrong thing
+        -- and graded as unnoticed, correctly.
+        update public.beta_rewards
+           set status = 'revoked', decision_note = 'withdrew from the programme',
+               decided_at = now(), activated_at = null, subscription_id = null
+         where participant_id = pt.id;
+        delete from public.subscriptions
+         where profile_id = pt.profile_id and provider = 'none';
+        insert into public.beta_events (campaign_id, participant_id, event, actor, note)
+        values (pt.campaign_id, pt.id, 'withdrew', me, 'participant');
+        return public.beta_participant_state(pt.id);
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "nothing stands between a half-configured campaign and an open registration",
+    why: "registration opens with no Play links, so everybody who signs up is asked to join a test they are given no way to join — and with a deadline that cannot be met by anybody registering near the end",
+    expect: [
+      "❗ opening is refused while the Play URLs are unset",
+      "❗ opening is refused when a last-day registrant could not finish",
+      "❗ and refused when the registration window has already closed",
+    ],
+    sql: `
+      create or replace function public.beta_open_blockers(p_campaign uuid)
+      returns text[] language sql stable security definer set search_path = public as $fn$
+        -- ❗ THE MUTATION: nothing ever blocks opening.
+        select array[]::text[];
+      $fn$;`,
+  },
+
+  {
+    name: "reward activation inserts a subscription unconditionally",
+    why: "`subscriptions_one_live_per_profile` is a partial unique index over the four entitling statuses, so this raises `unique_violation` for any member who already pays — the activation fails outright, with a constraint name, for the most enthusiastic participant in the programme",
+    expect: [
+      "❗ activation succeeds for a member who already pays",
+      "❗ and the full twelve months were added ON TOP of it, not overlapped",
+    ],
+    sql: `
+      create or replace function public.admin_beta_activate_reward(p_reward uuid)
+      returns jsonb language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        r public.beta_rewards%rowtype;
+        plan_id uuid;
+        sub_id uuid;
+        enabled boolean;
+      begin
+        if not public.is_moderator() then raise exception 'not_authorised'; end if;
+        select coalesce((value #>> '{}')::boolean, false) into enabled
+          from public.ops_config where key = 'beta_rewards_activation_enabled';
+        if not coalesce(enabled, false) then
+          raise exception 'beta_activation_disabled';
+        end if;
+        select * into r from public.beta_rewards where id = p_reward for update;
+        if not found then raise exception 'beta_reward_not_found'; end if;
+        if r.status = 'activated' then return to_jsonb(r); end if;
+        if r.status <> 'approved' then raise exception 'beta_reward_not_approved'; end if;
+        select id into plan_id from public.membership_plans
+         where tier = 'premium' and period_months = r.months and is_active
+         order by sort_order limit 1;
+        if plan_id is null then raise exception 'beta_no_matching_plan'; end if;
+        -- ❗ THE MUTATION: a new row, always, whatever is already live.
+        insert into public.subscriptions
+          (profile_id, plan_id, status, provider, started_at,
+           current_period_start, current_period_end, is_introductory, periods_billed)
+        values (r.profile_id, plan_id, 'active', 'none', now(), now(),
+          now() + make_interval(months => r.months), false, 0)
+        returning id into sub_id;
+        update public.beta_rewards
+           set status = 'activated', activated_at = now(), subscription_id = sub_id
+         where id = r.id returning * into r;
+        insert into public.beta_events (participant_id, reward_id, campaign_id, event, actor, note)
+        values (r.participant_id, r.id, r.campaign_id, 'reward_activated', me, 'mutation');
+        return to_jsonb(r);
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "the recruitment source is stored exactly as the link said",
+    why: "a query-string parameter becomes a free-text column: tracking blobs, click ids and whatever anybody felt like typing, written into the database from a URL nobody at Eraya wrote — and the check constraint is the only thing that would have stopped it",
+    expect: ["❗ every unrecognised source becomes `unknown`, and none of them raises"],
+    sql: `
+      alter table public.beta_participants
+        drop constraint beta_participants_recruitment_source_check;
+
+      create or replace function public.beta_register(
+        p_play_email text, p_android boolean, p_adult boolean,
+        p_india boolean, p_terms_version text, p_source text default null)
+      returns uuid language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        c public.beta_campaigns%rowtype;
+        email text := lower(btrim(coalesce(p_play_email, '')));
+        taken integer;
+        new_id uuid;
+        kind public.account_kind;
+        suspended timestamptz;
+        joined_at timestamptz;
+      begin
+        if me is null then raise exception 'beta_not_signed_in'; end if;
+        if p_android is not true or p_adult is not true or p_india is not true then
+          raise exception 'beta_confirmations_required';
+        end if;
+        if email !~ '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$' or length(email) > 254 then
+          raise exception 'beta_play_email_invalid';
+        end if;
+        select p.account_kind, p.suspended_at, p.created_at into kind, suspended, joined_at
+          from public.profiles p where p.id = me;
+        if kind is null then raise exception 'beta_no_profile'; end if;
+        if kind <> 'member' then raise exception 'beta_not_a_member_account'; end if;
+        if suspended is not null then raise exception 'beta_account_suspended'; end if;
+        select * into c from public.beta_campaigns where is_current for update;
+        if not found then raise exception 'beta_no_campaign'; end if;
+        if public.beta_phase(c.status, c.registration_opens_at, c.registration_closes_at) <> 'open' then
+          raise exception 'beta_registration_not_open';
+        end if;
+        if c.terms_version is distinct from btrim(coalesce(p_terms_version, '')) then
+          raise exception 'beta_terms_version_mismatch';
+        end if;
+        if c.participant_limit is not null then
+          select count(*)::integer into taken from public.beta_participants p
+           where p.campaign_id = c.id and p.withdrawn_at is null;
+          if taken >= c.participant_limit then raise exception 'beta_campaign_full'; end if;
+        end if;
+        insert into public.beta_participants (
+          campaign_id, profile_id, play_email,
+          confirmed_android, confirmed_adult, confirmed_play_india,
+          accepted_terms_version,
+          agreed_min_testing_days, agreed_min_interim_days,
+          agreed_final_feedback, agreed_reward_months, agreed_final_deadline,
+          recruitment_source, account_created_at)
+        values (c.id, me, email, true, true, true, c.terms_version,
+          c.min_testing_days, c.min_interim_feedback_days,
+          c.final_feedback_required, c.reward_months, c.final_feedback_deadline,
+          -- ❗ THE MUTATION: whatever the link said, verbatim.
+          coalesce(nullif(btrim(coalesce(p_source, '')), ''), 'unknown'),
+          coalesce(joined_at, now()))
+        returning id into new_id;
+        insert into public.beta_events (campaign_id, participant_id, event, actor, note)
+        values (c.id, new_id, 'registered', me, 'source=' || coalesce(p_source, 'unknown'));
+        return new_id;
+      exception
+        when unique_violation then
+          if exists (select 1 from public.beta_participants p
+                      where p.campaign_id = c.id and p.profile_id = me) then
+            raise exception 'beta_already_registered';
+          end if;
+          raise exception 'beta_play_email_taken';
+      end;
+      $fn$;`,
+    /*
+     * The check constraint has to come back by hand: `restore()` replays from
+     * the first function onward and the table definition is above it.
+     */
+    restoreSql: `
+      delete from public.beta_participants
+       where recruitment_source not in
+         ('instagram','website','invite','whatsapp','email','other','unknown');
+      alter table public.beta_participants
+        add constraint beta_participants_recruitment_source_check
+        check (recruitment_source in (
+          'instagram', 'website', 'invite', 'whatsapp', 'email', 'other', 'unknown'
+        ));`,
+  },
+
 ];
 
 /* ------------------------------------------------------------------------ */

@@ -13,6 +13,11 @@ import {
   loadBetaOverview,
   type ParticipantFilter,
 } from "@/features/admin/beta-data";
+import {
+  RECRUITMENT_SOURCES_WITH_UNKNOWN,
+  SOURCE_LABELS,
+  isStoredSource,
+} from "@/features/beta/source";
 
 /**
  * The beta programme, for whoever is running it.
@@ -33,11 +38,21 @@ import {
  *    Play Console by hand. There is no Console API here and there is not going
  *    to be one.
  * 2. Come back and mark those people invited.
- * 3. Later, read the Console's tester list and confirm who actually opted in.
- * 4. Read the feedback and answer it.
- * 5. Approve the rewards of people who finished.
+ * 3. Read the one number the Console gives up about testers — how many are
+ *    opted in — and record it against the campaign.
+ * 4. Look at whatever evidence participants send, and tick that off per
+ *    person.
+ * 5. Read the feedback and answer it.
+ * 6. Approve the rewards of people who finished.
  *
- * Everything else on the page is there to support one of those five.
+ * ❗ Step 3 used to read "read the Console's tester list and confirm who
+ * actually opted in", and that is not a thing the Play Console can do.
+ * Testing → Closed testing → Testers reports a COUNT. It does not say which
+ * addresses are opted in, so an administrator asked to tick people off
+ * against it could only have guessed or copied the self-report. The aggregate
+ * goes on the campaign; per-person evidence is whatever the participant sent.
+ *
+ * Everything else on the page is there to support one of those six.
  */
 
 export const metadata: Metadata = {
@@ -48,14 +63,31 @@ export const metadata: Metadata = {
 const FILTER_LABELS: Record<ParticipantFilter, string> = {
   all: "All",
   awaiting_invitation: "Awaiting invitation",
-  invited: "Invited",
+  invited: "Added to Play list",
   reported_enrolled: "Reported enrolled",
   reported_installed: "Reported installed",
   testing: "Testing now",
+  evidence_reviewed: "Evidence reviewed",
+  existing_accounts: "Existing members",
+  new_accounts: "New accounts",
   awaiting_review: "Awaiting review",
   approved: "Approved",
   declined: "Declined",
   withdrawn: "Withdrawn",
+};
+
+/** What each blocker from `beta_open_blockers` means, in a sentence. */
+const BLOCKER_LABELS: Record<string, string> = {
+  play_optin_url:
+    "The Google Play opt-in URL is not set. Without it the dashboard shows the steps with no link to follow.",
+  play_install_url:
+    "The Google Play install URL is not set. Without it a tester who opts in has nowhere to install from.",
+  testing_window_too_short:
+    "Somebody starting on the last permitted day could not finish. The final feedback deadline must be at least the minimum testing days after the testing start deadline.",
+  registration_window_passed:
+    "The registration window has already closed, so opening would show a closed campaign.",
+  unreadable:
+    "The campaign could not be read, so whether it is safe to open is unknown.",
 };
 
 function Stat({
@@ -105,16 +137,23 @@ export default async function AdminBetaPage({
   const search = (one("q") ?? "").trim() || null;
   const page = Math.max(1, Number(one("page") ?? "1") || 1);
 
+  // Narrowed against the same closed list the database uses, so an edited
+  // query string filters nothing rather than reaching SQL as a pattern.
+  const rawSource = one("source");
+  const source = isStoredSource(rawSource) ? rawSource : null;
+
   const [overview, participants, announcements] = await Promise.all([
     loadBetaOverview(),
-    listBetaParticipants({ filter, search, page }),
+    listBetaParticipants({ filter, search, page, source }),
     listBetaAnnouncements(),
   ]);
 
-  const query = (next: Record<string, string | number>) => {
+  const query = (next: Record<string, string | number | null>) => {
     const sp = new URLSearchParams();
     sp.set("filter", String(next.filter ?? filter));
     if (search) sp.set("q", search);
+    const nextSource = next.source === undefined ? source : next.source;
+    if (nextSource) sp.set("source", String(nextSource));
     sp.set("page", String(next.page ?? 1));
     return `/admin/beta?${sp.toString()}`;
   };
@@ -172,9 +211,9 @@ export default async function AdminBetaPage({
               hint="they said so"
             />
             <Stat
-              label="Confirmed enrolled"
-              value={overview.counts.confirmedEnrolled}
-              hint="Console, by hand"
+              label="Evidence reviewed"
+              value={overview.counts.evidenceReviewed}
+              hint="what they sent us"
             />
             <Stat label="Testing now" value={overview.counts.testingNow} />
             <Stat
@@ -190,6 +229,89 @@ export default async function AdminBetaPage({
             />
             <Stat label="Awaiting review" value={overview.counts.awaitingReview} />
             <Stat label="Approved" value={overview.counts.approved} />
+            <Stat
+              label="Existing members"
+              value={overview.counts.existingAccounts}
+              hint="account predates the campaign"
+            />
+            <Stat
+              label="New accounts"
+              value={overview.counts.newAccounts}
+              hint="joined Eraya during it"
+            />
+            <Stat label="Withdrawn" value={overview.counts.withdrawn} />
+          </div>
+
+          {/*
+            ❗ Shown before anything else that could lead to pressing Open,
+            because `admin_beta_set_status` refuses while any of these stand
+            and an operator should read why here rather than in an error.
+          */}
+          {overview.openBlockers.length > 0 ? (
+            <div className="mt-6 rounded-2xl border border-ember bg-surface p-5">
+              <p className="text-[0.95rem] font-medium text-ink">
+                Registration cannot be opened yet
+              </p>
+              <ul className="mt-3 grid gap-2 pl-5">
+                {overview.openBlockers.map((code) => (
+                  <li
+                    key={code}
+                    className="list-disc text-[0.92rem] leading-relaxed text-ink-muted"
+                  >
+                    {BLOCKER_LABELS[code] ?? code}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {/*
+            Where people came from. One line rather than a chart: the question
+            an operator asks is "did the Instagram post work", and a list of
+            four numbers answers it.
+          */}
+          <div className="mt-6 rounded-2xl border border-line bg-surface p-5">
+            <p className="text-meta uppercase tracking-wide text-ink-subtle">
+              Where they came from
+            </p>
+            <p className="mt-2 text-[0.95rem] leading-relaxed text-ink-muted">
+              {Object.keys(overview.bySource).length === 0
+                ? "Nobody has registered yet."
+                : Object.entries(overview.bySource)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([key, count]) =>
+                      `${isStoredSource(key) ? SOURCE_LABELS[key] : key}: ${count}`,
+                    )
+                    .join(" · ")}
+            </p>
+            <nav className="mt-4 flex flex-wrap gap-2" aria-label="Filter by source">
+              <Link
+                href={query({ source: null, page: 1 })}
+                aria-current={source === null ? "page" : undefined}
+                className={`rounded-full px-3.5 py-1 text-label ${
+                  source === null
+                    ? "bg-ember text-surface"
+                    : "border border-line text-ink-muted"
+                }`}
+              >
+                Every source
+              </Link>
+              {RECRUITMENT_SOURCES_WITH_UNKNOWN.map((key) => (
+                <Link
+                  key={key}
+                  href={query({ source: key, page: 1 })}
+                  aria-current={source === key ? "page" : undefined}
+                  className={`rounded-full px-3.5 py-1 text-label ${
+                    source === key
+                      ? "bg-ember text-surface"
+                      : "border border-line text-ink-muted"
+                  }`}
+                >
+                  {SOURCE_LABELS[key]}
+                  {overview.bySource[key] ? ` (${overview.bySource[key]})` : ""}
+                </Link>
+              ))}
+            </nav>
           </div>
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -227,7 +349,10 @@ export default async function AdminBetaPage({
           ) : null}
 
           <div className="mt-10">
-            <BetaCampaignPanel campaign={overview.campaign} />
+            <BetaCampaignPanel
+              campaign={overview.campaign}
+              openBlockers={overview.openBlockers}
+            />
           </div>
 
           <div className="mt-10">
@@ -257,6 +382,7 @@ export default async function AdminBetaPage({
 
           <form method="get" action="/admin/beta" className="mt-4 flex gap-2">
             <input type="hidden" name="filter" value={filter} />
+            {source ? <input type="hidden" name="source" value={source} /> : null}
             <input
               name="q"
               defaultValue={search ?? ""}

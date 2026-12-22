@@ -46,12 +46,15 @@ const CANONICAL_ORIGIN = "https://eraya.app";
  * points straight at it, so it is in the sitemap and has to hold up to the same
  * checks as the rest.
  *
- * `/beta` is the address `/download` used to have, and it is still absent —
- * but the reason changed on 2026-12-21. It no longer 308s here; it is the beta
- * testers programme, with a `<head>` of its own. It is left out because this
- * list mirrors the sitemap, and `/beta` is deliberately not in the sitemap: a
- * campaign page with an end date is not something to ask a search engine to
- * remember. Its copy is watched by `npm run locale:probe`, which does list it.
+ * `/beta` is the address `/download` used to have and still 308s here, so it
+ * is absent for the reason it always was: a redirect is not a page to index.
+ *
+ * `/beta-testers` — the beta testers programme, which briefly took `/beta`
+ * before that redirect was restored — is absent too, for a different reason.
+ * It is a real page with a `<head>` of its own, and it is deliberately not in
+ * the sitemap: a campaign page with an end date is not something to ask a
+ * search engine to remember. Its copy is watched by `npm run locale:probe`,
+ * which does list it.
  */
 const PUBLIC_PATHS = [
   "/",

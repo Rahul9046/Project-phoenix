@@ -2,41 +2,52 @@ import type { Metadata } from "next";
 
 import { BetaDashboard } from "@/features/beta/Dashboard";
 import { BetaLanding } from "@/features/beta/Landing";
+import { BetaSourceCookie } from "@/features/beta/SourceCookie";
 import {
   loadAnnouncements,
   loadMyFeedback,
   loadMyStatus,
   loadPublicCampaign,
 } from "@/features/beta/data";
+import { normaliseSource } from "@/features/beta/source";
 import { loadAuthSession } from "@/features/auth/load-session";
 
 /**
- * `/beta` — the recruiting page and the tester's dashboard, at one address.
+ * `/beta-testers` — the recruiting page and the tester's dashboard, at one
+ * address.
  *
  * ---------------------------------------------------------------------------
- * ❗ This address used to mean something else
+ * ❗ Why not `/beta`
  * ---------------------------------------------------------------------------
- * Until this milestone `/beta` was a 308 to `/download`. It had been the
- * Android download page while the app was offered to testers, and the redirect
- * was kept because the address is in Instagram bios, WhatsApp messages and
- * browser histories that nobody gets to go back and edit.
+ * Because `/beta` already means something. It was the Android download page
+ * while the app was offered to testers, it has 308'd to `/download` since the
+ * app went public, and that redirect is kept because the address is in
+ * Instagram bios, WhatsApp messages and browser histories nobody can go back
+ * and edit. The first draft of this feature took the address anyway; the cost
+ * was that everybody following an old download link would arrive at a
+ * fourteen-day testing commitment.
  *
- * That redirect is gone, because the brief asks for the campaign at exactly
- * this address and because the address now means what it says again. The cost
- * is real and is not hidden: somebody following an old bio link expecting a
- * download now lands on a testing programme. So every state of this page --
- * including "no campaign is running" -- carries a plain link to `/download`,
- * and that link is the first thing under the fold in the empty state. See the
- * completion report, which flags this for a decision rather than burying it.
+ * A URL is cheap and a promise is not, so the programme moved and the
+ * redirect stayed. `app/beta/page.tsx` carries the same note from the other
+ * side.
  *
  * ---------------------------------------------------------------------------
  * One address, two pages
  * ---------------------------------------------------------------------------
  * A registered participant sees the landing page AND their dashboard below
  * it; everybody else sees the landing page alone. Not a redirect to
- * `/beta/dashboard`, because the dates, the requirements and the terms are
- * things a participant looks up mid-programme, and sending them somewhere
- * else to find them is how a portal stops being the place people go.
+ * `/beta-testers/dashboard`, because the dates, the requirements and the
+ * terms are things a participant looks up mid-programme, and sending them
+ * somewhere else to find them is how a portal stops being the place people
+ * go.
+ *
+ * ---------------------------------------------------------------------------
+ * `?source=` is a recruitment label, nothing more
+ * ---------------------------------------------------------------------------
+ * `/beta-testers?source=instagram` records which post brought somebody. It is
+ * validated here against a closed list before anything is written, so the
+ * only values that reach a cookie are six words this repository chose. See
+ * `features/beta/source.ts`; the database narrows it again.
  *
  * ---------------------------------------------------------------------------
  * Not in the sitemap, deliberately
@@ -51,20 +62,30 @@ export const metadata: Metadata = {
   title: "Beta testing programme",
   description:
     "Test the Eraya Android app, tell us what you find, and receive a year of Eraya Premium when it is ready.",
-  alternates: { canonical: "/beta" },
+  alternates: { canonical: "/beta-testers" },
 };
 
-export default async function BetaPage() {
+export default async function BetaTestersPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   /*
    * The public campaign and the session are independent, so they are asked
    * for together. `loadMyStatus` is only worth a round trip for somebody
    * signed in -- it returns null for everybody else -- and the session read
    * is memoised by the layout above, so this costs one call, not two.
    */
-  const [campaign, session] = await Promise.all([
+  const [campaign, session, params] = await Promise.all([
     loadPublicCampaign(),
     loadAuthSession(),
+    searchParams,
   ]);
+
+  const rawSource = params.source;
+  const source = normaliseSource(
+    Array.isArray(rawSource) ? rawSource[0] : rawSource,
+  );
 
   const signedIn = Boolean(session.user);
   const status = signedIn ? await loadMyStatus() : null;
@@ -81,6 +102,9 @@ export default async function BetaPage() {
 
   return (
     <>
+      {/* Null unless the link carried one of the six listed channels. */}
+      {source ? <BetaSourceCookie source={source} /> : null}
+
       {participant && status ? (
         <BetaDashboard
           status={{ ...status, participant }}
@@ -93,6 +117,7 @@ export default async function BetaPage() {
         campaign={campaign}
         signedIn={signedIn}
         isParticipant={participant !== null}
+        source={source}
       />
     </>
   );

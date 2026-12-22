@@ -4,6 +4,7 @@ import { betaProgrammeTerms, BETA_TERMS_EFFECTIVE_DATE } from "@eraya/legal";
 
 import { getT } from "@/features/i18n/server";
 import { istDate } from "@/features/beta/format";
+import type { RecruitmentSource } from "@/features/beta/source";
 import type { PublicCampaign } from "@/features/beta/types";
 import { Button } from "@/shared/ui/Button";
 import { Container } from "@/shared/ui/Container";
@@ -37,13 +38,25 @@ export async function BetaLanding({
   campaign,
   signedIn,
   isParticipant,
+  source = null,
 }: {
   /** Null when no campaign is running, or the current one is still a draft. */
   campaign: PublicCampaign | null;
   signedIn: boolean;
   isParticipant: boolean;
+  /**
+   * A validated campaign channel, or null. Carried onto the registration
+   * link so that somebody who goes straight there is labelled even if the
+   * cookie write was refused; the cookie is still what survives a sign-up
+   * detour, and `beta_register` narrows whichever arrives.
+   */
+  source?: RecruitmentSource | null;
 }) {
   const t = await getT();
+
+  const registerHref = source
+    ? `/beta-testers/register?source=${source}`
+    : "/beta-testers/register";
 
   /* The dashboard above owns the h1 when there is one. */
   const Heading = isParticipant ? "h2" : "h1";
@@ -155,19 +168,35 @@ export async function BetaLanding({
               <p className="mt-3 text-[1rem] leading-relaxed text-ink-muted">
                 {t("beta.rewardWhenStarts", { months: campaign.rewardMonths })}
               </p>
-              {/* The second half of the claim, never a footnote. */}
+              {/*
+                The second half of the claim, never a footnote.
+
+                ❗ And the third half, added after a review of what Premium
+                actually is today. Two entitlement rows were withdrawn in
+                September and October 2026 because nothing implemented them
+                -- `canSeeInteresters`, incognito and priority visibility are
+                all deleted -- which leaves exactly one capability that
+                differs by tier: fifteen profile reverts a session instead of
+                three. "A year of Premium" is true and, on its own, invites a
+                reader to imagine a feature set that does not exist. So the
+                page says what Premium is now and that it is expected to grow,
+                rather than letting somebody find out in February.
+              */}
               <p className="mt-4 border-t border-line pt-4 text-[0.95rem] leading-relaxed text-ink-subtle">
                 {t("beta.rewardNotYet")}
+              </p>
+              <p className="mt-2 text-[0.95rem] leading-relaxed text-ink-subtle">
+                {t("beta.rewardWhatPremiumIs")}
               </p>
             </div>
 
             <div className="mt-10 flex flex-wrap items-center gap-4">
               {isParticipant ? (
-                <Button href="/beta#dashboard" size="lg">
+                <Button href="/beta-testers#dashboard" size="lg">
                   {t("beta.ctaDashboard")}
                 </Button>
               ) : canRegister ? (
-                <Button href="/beta/register" size="lg">
+                <Button href={registerHref} size="lg">
                   {t("beta.ctaRegister")}
                 </Button>
               ) : full ? (

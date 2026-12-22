@@ -4,6 +4,7 @@ import { getT } from "@/features/i18n/server";
 import { istCalendarDay, istDate, istDateTime } from "@/features/beta/format";
 import { FeedbackForm } from "@/features/beta/FeedbackForm";
 import { StepButton } from "@/features/beta/StepButton";
+import { WithdrawPanel } from "@/features/beta/WithdrawPanel";
 import {
   categoryKey,
   severityKey,
@@ -20,12 +21,21 @@ import { Container } from "@/shared/ui/Container";
  * ---------------------------------------------------------------------------
  * The rule this screen is built around
  * ---------------------------------------------------------------------------
- * Never claim Eraya knows something it does not. There are three sources of
- * fact here and they are rendered as three different sentences:
+ * Never claim Eraya knows something it does not. There are four sources of
+ * fact here and they are rendered as four different sentences:
  *
- *   "You told us"        — the participant's own report
- *   "We confirmed this"  — a moderator looked at the Play Console
- *   "We have seen…"      — the app was opened; evidence of use, not of opt-in
+ *   "You told us"           — the participant's own report
+ *   "We added you to the
+ *    Google Play list"      — an administrative act. ❗ NOT a statement that
+ *                             they opted in: Google's tester list is a list
+ *                             of addresses a developer typed.
+ *   "We looked at what you
+ *    sent us"               — a moderator reviewed evidence the participant
+ *                             supplied. The Play Console cannot be the source
+ *                             of this: it reports how MANY testers are opted
+ *                             in and never which ones.
+ *   "We have seen…"         — the app was opened; evidence of use, not of
+ *                             opt-in, and not of where the build came from
  *
  * They are never merged into a tick. A single green check beside "enrolled in
  * the closed test" would be Eraya asserting something it has no way to
@@ -125,7 +135,8 @@ export async function BetaDashboard({
   const p = status.participant;
   const campaign = status.campaign;
 
-  const blocked = p.feedback.pastDeadline || p.withdrawnAt !== null;
+  const withdrawn = p.withdrawnAt !== null;
+  const blocked = p.feedback.pastDeadline || withdrawn;
 
   const rewardLine: { key: TranslationKey; vars?: Record<string, string | number> } =
     p.reward.status === "approved"
@@ -161,7 +172,17 @@ export async function BetaDashboard({
             {t("beta.dashDeadline", { date: istDate(p.feedback.deadline) })}
           </p>
 
-          {blocked ? (
+          {/*
+            Two different reasons the programme has stopped asking anything,
+            and they need two different sentences. "The deadline has passed,
+            thank you" said to somebody who withdrew last week reads as the
+            product not having noticed.
+          */}
+          {withdrawn ? (
+            <p className="mt-6 rounded-2xl border border-line bg-sand px-5 py-4 text-[0.98rem] leading-relaxed text-ink">
+              {t("beta.dashWithdrawn", { date: istDate(p.withdrawnAt ?? "") })}
+            </p>
+          ) : p.feedback.pastDeadline ? (
             <p className="mt-6 rounded-2xl border border-line bg-sand px-5 py-4 text-[0.98rem] leading-relaxed text-ink">
               {t("beta.dashPastDeadline")}
             </p>
@@ -195,9 +216,15 @@ export async function BetaDashboard({
                 body={t("beta.stepWaitBody")}
                 done={p.administrator.invitedAt !== null}
               >
+                {/*
+                  ❗ "We added you to the list", never "you are enrolled".
+                  Being on Google's tester list is an address a developer
+                  typed; whether the person followed the link is the next
+                  step, which only they can report.
+                */}
                 {p.administrator.invitedAt ? (
                   <p className="mt-2 text-sm text-ink">
-                    {t("beta.evidenceWeConfirmed")} ·{" "}
+                    {t("beta.evidenceWeAddedYou")} ·{" "}
                     {istDate(p.administrator.invitedAt)}
                   </p>
                 ) : null}
@@ -229,10 +256,10 @@ export async function BetaDashboard({
                 ) : blocked ? null : (
                   <StepButton step="enrolled" labelKey="beta.markEnrolled" />
                 )}
-                {p.administrator.enrolmentConfirmedAt ? (
+                {p.administrator.evidenceReviewedAt ? (
                   <p className="mt-1 text-sm text-ink">
-                    {t("beta.evidenceWeConfirmed")} ·{" "}
-                    {istDate(p.administrator.enrolmentConfirmedAt)}
+                    {t("beta.evidenceWeReviewed")} ·{" "}
+                    {istDate(p.administrator.evidenceReviewedAt)}
                   </p>
                 ) : null}
               </Step>
@@ -349,7 +376,7 @@ export async function BetaDashboard({
             {p.testing.startedOn ? (
               <p className="mt-5 text-sm text-ink-subtle">
                 {p.testing.startSource === "administrator"
-                  ? t("beta.evidenceWeConfirmed")
+                  ? t("beta.evidenceWeSetThis")
                   : t("beta.evidenceYouSaid")}
                 {" · "}
                 {istCalendarDay(p.testing.startedOn)}
@@ -359,20 +386,53 @@ export async function BetaDashboard({
 
           <Panel title={t("beta.evidenceTitle")}>
             <ul className="mt-5 space-y-2">
+              {/*
+                ❗ Three numbers, and the relationship between them is stated
+                rather than left to arithmetic. `days` is distinct calendar
+                days across every platform — somebody who opens the app and
+                the website on one Tuesday has tested on one day — so the
+                Android and web lines below it will not add up to it, and a
+                reader needs to know that is deliberate.
+
+                Nothing here counts a session from before the testing clock
+                started: a member of three months who joined yesterday reads
+                zero, which is the truth about their participation.
+              */}
               <li className="text-[0.98rem] leading-relaxed text-ink-muted">
                 {p.observed.days > 0
                   ? t("beta.evidenceWeSaw", { days: p.observed.days })
                   : t("beta.evidenceWeSawNone")}
                 {p.observed.lastSeenAt ? ` · ${istDateTime(p.observed.lastSeenAt)}` : ""}
               </li>
+
+              {p.observed.days > 0 ? (
+                <li className="text-[0.95rem] leading-relaxed text-ink-subtle">
+                  {t("beta.evidenceWeSawSplit", {
+                    android: p.observed.androidDays,
+                    web: p.observed.webDays,
+                  })}
+                </li>
+              ) : null}
+
+              <li className="text-[0.95rem] leading-relaxed text-ink-subtle">
+                {t("beta.evidenceOnlyInWindow")}
+              </li>
             </ul>
+
             {/*
-              The sentence that keeps this honest. Eraya has no Play Console
-              API and is not going to pretend otherwise on the one screen where
-              somebody is deciding whether to stay opted in.
+              The two sentences that keep this honest, and the second one is
+              new because the first was not enough. Eraya has no Play Console
+              API — and more than that, the Console holds no per-tester
+              opt-in status for anyone to read, API or not. And an Android
+              session proves the app was opened, not that it came from Play:
+              the same build opens the same way whether it was installed from
+              the store or from this website's APK.
             */}
             <p className="mt-5 rounded-xl border border-line bg-sand px-4 py-3 text-[0.95rem] leading-relaxed text-ink-muted">
               {t("beta.evidenceCannotCheck")}
+            </p>
+            <p className="mt-3 text-[0.93rem] leading-relaxed text-ink-subtle">
+              {t("beta.evidenceNotProofOfPlay")}
             </p>
           </Panel>
 
@@ -455,7 +515,25 @@ export async function BetaDashboard({
                 {t("beta.rewardReason", { reason: p.reward.note })}
               </p>
             ) : null}
+
+            {/*
+              Said here as well as in the withdrawal dialog, because this is
+              the panel somebody reads before deciding to leave.
+            */}
+            {withdrawn &&
+            (p.reward.status === "approved" || p.reward.status === "activated") ? (
+              <p className="mt-3 text-[0.96rem] leading-relaxed text-ink-muted">
+                {t("beta.rewardKeptAfterWithdrawal")}
+              </p>
+            ) : null}
           </Panel>
+
+          {/*
+            The exit, and only while there is something to exit. Somebody who
+            has already left is not shown a button to leave again, and
+            somebody past their deadline has nothing left to withdraw from.
+          */}
+          {!withdrawn && !p.feedback.pastDeadline ? <WithdrawPanel /> : null}
         </div>
       </Container>
     </div>

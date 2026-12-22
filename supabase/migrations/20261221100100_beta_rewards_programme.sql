@@ -36,20 +36,34 @@
 --    reading announcements -- checks their own agreed deadline and never the
 --    campaign status.
 --
--- 3. ERAYA CANNOT SEE GOOGLE PLAY. There is no Play Console API here and there
---    is not going to be one. So the schema keeps four DIFFERENT kinds of
---    knowledge apart and never merges them into one confident "enrolled"
---    boolean:
+-- 3. ERAYA CANNOT SEE GOOGLE PLAY. There is no Play Console API here and
+--    there is not going to be one -- and, more to the point, the Console
+--    itself does not hold the fact this programme would most like to know.
+--    Testing -> Closed testing -> Testers reports HOW MANY testers are opted
+--    in. It does not say which. There is no per-tester opt-in status to read
+--    on any screen, with or without an API.
 --
+--    So the schema keeps FIVE different kinds of knowledge apart and never
+--    merges them into one confident "enrolled" boolean:
+--
+--      invited_at                   an administrator added this address to
+--                                   the Play tester list. An act. ❗ Being on
+--                                   the list is not being opted in.
 --      enrolment_self_reported_at   the participant says they opted in
 --      install_self_reported_at     the participant says they installed it
---      invited_at                   an administrator added them to the list
---      enrolment_confirmed_at       an administrator looked at the Console
+--      evidence_reviewed_at         an administrator looked at evidence the
+--                                   PARTICIPANT supplied and judged it good
+--      observed activity            read live from `product_events`: days the
+--                                   app was opened, split by platform, inside
+--                                   the testing window. Evidence of USE --
+--                                   never of opt-in, and never of where an
+--                                   Android build came from.
 --
---    plus observed Android activity, which is read live from `product_events`
---    and is evidence of USE, not of opt-in. Every screen names the source.
---    "Remain opted in for 14 consecutive days" is a requirement Eraya asks
---    people to honour and verifies only as far as it honestly can.
+--    The one Console figure that exists is an aggregate, and it lives on the
+--    campaign as `play_optin_count` with the moment it was read. It is never
+--    divided across participants. Every screen names the source of every
+--    fact. "Remain opted in for 14 consecutive days" is a requirement Eraya
+--    asks people to honour and verifies only as far as it honestly can.
 --
 -- 4. NO MONEY MOVES AND NO MEMBERSHIP IS GRANTED HERE. The reward ledger
 --    records a decision. Turning a decision into a subscription is a separate,
@@ -157,6 +171,26 @@ create table public.beta_campaigns (
   play_install_url text check (play_install_url is null or play_install_url ~ '^https://'),
 
   /*
+   * ❗ The ONE number the Play Console actually shows about testers.
+   *
+   * Google's requirement for production access is twelve testers opted in
+   * continuously for fourteen days, and the Console reports that as an
+   * AGGREGATE under Testing -> Closed testing -> Testers. It does not tell a
+   * developer WHICH addresses are opted in; there is no per-tester status to
+   * read, and no API here to read one with.
+   *
+   * So the campaign stores the aggregate, with the moment it was read and who
+   * read it, and the programme never asks an administrator to perform a
+   * per-person check the Console cannot support. This number is about the
+   * CAMPAIGN. Nothing joins it to a participant row and nothing may: dividing
+   * an aggregate across individuals is exactly the invention this schema
+   * exists to prevent.
+   */
+  play_optin_count integer check (play_optin_count is null or play_optin_count >= 0),
+  play_optin_count_at timestamptz,
+  play_optin_count_by uuid,
+
+  /*
    * A free-text note from the operator, shown underneath the translated
    * instructions rather than instead of them.
    *
@@ -211,6 +245,9 @@ comment on column public.beta_campaigns.participant_limit is
 
 comment on column public.beta_campaigns.instructions_note is
   'Operator free text, English only, shown in addition to the translated instructions and labelled as English.';
+
+comment on column public.beta_campaigns.play_optin_count is
+  'The AGGREGATE number of opted-in testers the Play Console reported, as read by a moderator. The Console shows no per-tester opt-in status, so this is never divided across participants.';
 
 create unique index beta_campaigns_one_current
   on public.beta_campaigns (is_current) where is_current;
@@ -270,6 +307,39 @@ create table public.beta_participants (
   registered_at timestamptz not null default now(),
 
   /*
+   * Where this person came from, as a CLOSED LIST.
+   *
+   * `/beta-testers?source=instagram` sets a first-party cookie, and
+   * `beta_register` narrows whatever arrives to one of the values below --
+   * anything else becomes `unknown` rather than being stored. That narrowing
+   * is the whole design: a free-text column fed from a query string is an
+   * open write channel into the database from a link anybody can edit, and
+   * the thing it would collect is not analytics but whatever somebody typed.
+   *
+   * Adding a channel is one value in this check and one in the web
+   * allowlist. Refusing to add one costs an `unknown`, which is honest.
+   */
+  recruitment_source text not null default 'unknown'
+    check (recruitment_source in (
+      'instagram', 'website', 'invite', 'whatsapp', 'email', 'other', 'unknown'
+    )),
+
+  /*
+   * When their Eraya account was created, snapshot at registration.
+   *
+   * Copied from `profiles.created_at`, which is written by the
+   * `after insert on auth.users` trigger and so is the moment of signup
+   * rather than of anything later. Snapshot rather than joined because the
+   * classification below is a fact about the registration, and a derived
+   * number that silently changes meaning when a campaign's dates are edited
+   * is not a fact.
+   *
+   * ❗ Nothing is written back to `profiles`. The programme records what it
+   * observed about an account; it does not annotate the account.
+   */
+  account_created_at timestamptz not null default now(),
+
+  /*
    * The snapshot. This is promise 1 from the header, written down.
    *
    * Read through `beta_agreed_terms`, never directly, because the rule is not
@@ -286,15 +356,37 @@ create table public.beta_participants (
   enrolment_self_reported_at timestamptz,
   install_self_reported_at timestamptz,
 
-  /* What an administrator did: added them to the Play tester list. */
+  /*
+   * What an administrator did: added this address to the Play tester list.
+   *
+   * ❗ This is NOT evidence that anybody opted in. Google Play's tester list
+   * is a list of addresses a developer typed; the person at that address may
+   * never open the link. The column is named for the act, not for a state.
+   */
   invited_at timestamptz,
   invited_by uuid,
 
-  /* What an administrator saw: the Play Console showing them opted in. This is
-     the strongest evidence this programme has, and it is still a person
-     reading a web page and typing. */
-  enrolment_confirmed_at timestamptz,
-  enrolment_confirmed_by uuid,
+  /*
+   * What an administrator reviewed: evidence the PARTICIPANT supplied.
+   *
+   * ❗ This used to be called `enrolment_confirmed_at`, described as a
+   * moderator reading the Play Console and seeing that this person had opted
+   * in. The Console does not support that. Testing -> Closed testing ->
+   * Testers reports how MANY testers are opted in; it does not say which
+   * addresses they are, and there is no API here to ask. A column whose
+   * meaning depended on a screen that does not exist would have been the
+   * exact failure the rest of this schema is arranged to avoid -- a claim
+   * Eraya cannot stand behind, rendered as a confirmation.
+   *
+   * What it means now: a moderator looked at something the participant sent
+   * -- a screenshot of Play's "You're a tester" page, the app's build
+   * information, a reply -- and judged it good. A human judgement about
+   * supplied evidence, recorded as that and labelled as that on both screens.
+   * The campaign's `play_optin_count` carries the only Console figure there
+   * is, and it is an aggregate.
+   */
+  evidence_reviewed_at timestamptz,
+  evidence_reviewed_by uuid,
 
   /*
    * The day the testing clock starts, in Asia/Kolkata.
@@ -309,7 +401,23 @@ create table public.beta_participants (
   testing_start_source text
     check (testing_start_source in ('self_reported', 'administrator')),
 
+  /*
+   * Leaving.
+   *
+   * Set by `beta_withdraw` when a participant stops, and by
+   * `admin_beta_set_withdrawn` when a moderator records or reverses one.
+   * `withdrawn_source` says which, for the same reason `testing_start_source`
+   * exists: a screen must never present an administrator's act as the
+   * participant's own decision.
+   *
+   * ❗ Withdrawing does NOT delete anything and does not touch `beta_rewards`.
+   * A reward already approved or activated survives, because it was earned
+   * before the person left and taking it back would be a penalty for leaving
+   * that the terms do not provide for.
+   */
   withdrawn_at timestamptz,
+  withdrawn_source text
+    check (withdrawn_source in ('participant', 'administrator')),
 
   /* Operational. Never shown to the participant, and excluded from the
      column-level grant that lets them read their own row. */
@@ -320,6 +428,10 @@ create table public.beta_participants (
 
   constraint beta_participants_start_has_source check (
     (testing_started_on is null) = (testing_start_source is null)
+  ),
+
+  constraint beta_participants_withdrawal_has_source check (
+    (withdrawn_at is null) = (withdrawn_source is null)
   ),
 
   /* One registration per member per campaign. */
@@ -350,6 +462,18 @@ comment on column public.beta_participants.testing_started_on is
 comment on column public.beta_participants.admin_note is
   'Operational note. Deliberately outside the column-level SELECT grant the participant has on their own row.';
 
+comment on column public.beta_participants.recruitment_source is
+  'Which campaign link brought them, narrowed to a closed list by beta_register. Never free text, and never written back to the profile.';
+
+comment on column public.beta_participants.account_created_at is
+  'profiles.created_at, snapshot at registration. The only input to the existing-versus-new classification, which is derived and never stored.';
+
+comment on column public.beta_participants.evidence_reviewed_at is
+  'A moderator reviewed evidence the PARTICIPANT supplied. Not a Play Console check: the Console reports an aggregate opted-in count and no per-tester status.';
+
+comment on column public.beta_participants.withdrawn_at is
+  'When they left. Rewards already approved or activated are deliberately untouched by withdrawal.';
+
 create index beta_participants_campaign_idx
   on public.beta_participants (campaign_id, registered_at desc);
 
@@ -359,6 +483,11 @@ create index beta_participants_profile_idx
 create index beta_participants_awaiting_invite_idx
   on public.beta_participants (campaign_id, registered_at)
   where invited_at is null and withdrawn_at is null;
+
+/* The admin list filters and groups by source; at campaign scale this is a
+   convenience rather than a necessity, and it costs one small index. */
+create index beta_participants_source_idx
+  on public.beta_participants (campaign_id, recruitment_source);
 
 -- ---------------------------------------------------------------------------
 -- 3. What they said
@@ -610,7 +739,7 @@ create table public.beta_events (
 );
 
 comment on table public.beta_events is
-  'Append-only audit of every administrative act in the programme. Operations data: RLS on, no policies, no grants -- service role and definer functions only.';
+  'Append-only audit of every act in the programme -- administrative, and the two a participant can take (registering, withdrawing). Operations data: RLS on, no policies, no grants -- service role and definer functions only.';
 
 create index beta_events_campaign_idx
   on public.beta_events (campaign_id, occurred_at desc);
@@ -800,6 +929,15 @@ grant select (
 ) on public.beta_campaigns to anon, authenticated;
 
 /*
+ * `play_optin_count` and its two companions are withheld as well.
+ *
+ * Not secret, and not granted either. It is an operational reading of
+ * Google's Console taken on a particular morning, and a stranger finding it
+ * on a public page would read it as how many testers Eraya has today -- which
+ * is not what it says. `admin_beta_overview` is where it belongs.
+ */
+
+/*
  * A participant reads their own registration and nobody else's.
  *
  * `admin_note` is absent from the grant. So is nothing else -- `play_email` is
@@ -819,9 +957,11 @@ grant select (
   agreed_min_testing_days, agreed_min_interim_days, agreed_final_feedback,
   agreed_reward_months, agreed_final_deadline,
   enrolment_self_reported_at, install_self_reported_at,
-  invited_at, enrolment_confirmed_at,
+  invited_at, evidence_reviewed_at,
   testing_started_on, testing_start_source,
-  withdrawn_at, created_at, updated_at
+  withdrawn_at, withdrawn_source,
+  recruitment_source, account_created_at,
+  created_at, updated_at
 ) on public.beta_participants to authenticated;
 
 create policy "Members read their own beta feedback"
@@ -1103,31 +1243,62 @@ comment on function public.beta_agreed_terms(uuid) is
 revoke execute on function public.beta_agreed_terms(uuid) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
--- 11. Observed Android activity
+-- 11. Observed activity, inside the testing window and nowhere else
 -- ---------------------------------------------------------------------------
 --
 -- Read live from `product_events`, never stored on the participant row.
 --
--- This is the weakest of the four kinds of evidence and the schema must not
+-- This is the weakest of the five kinds of evidence and the schema must not
 -- let it look like one of the stronger ones. `session_opened` is written at
 -- most once per member per platform per UTC day by whichever client they
 -- opened, so a count of them is a count of DAYS THE APP WAS OPENED -- which is
 -- evidence of use and says nothing at all about whether somebody is still
--- opted in to the Play track, or even which build they are running.
+-- opted in to the Play track, which build they are running, or where they
+-- got it. ❗ In particular an `android` row is NOT evidence of a Google Play
+-- installation: the same build opens the same way whether it came from Play
+-- or from the APK this website has served since v0.1.4, and nothing in the
+-- event distinguishes them.
 --
 -- It is here because "do not manufacture testing progress" cuts both ways: a
 -- dashboard that showed only self-reports would be no more honest than one
 -- that invented a number. This is the one real signal Eraya has, labelled as
 -- what it is.
 --
--- The window is the testing start date read as an Indian midnight; the events
--- are counted by their UTC day, because that is the day the deduplication
--- index is built on and re-bucketing them here would produce a number that
--- disagrees with every other engagement figure in the product.
+-- ---------------------------------------------------------------------------
+-- Three rules, each of which the first version of this function broke
+-- ---------------------------------------------------------------------------
+--
+-- 1. ❗ NO WINDOW, NO COUNT. `p_from is null` used to mean "count everything",
+--    so a member who had been using Eraya since September and registered
+--    yesterday was shown ninety days of testing activity against a programme
+--    they had not started. Historical use is not programme participation. A
+--    null start date now returns zeroes -- the clock has not started, so
+--    there is nothing in the window to count.
+--
+-- 2. ❗ THE WINDOW CLOSES. Activity is bounded above by the participant's own
+--    final deadline, so a count read in March does not keep growing against a
+--    campaign that ended in January.
+--
+-- 3. ❗ ONE DAY IS ONE DAY. `days` is DISTINCT CALENDAR DAYS over every
+--    platform together, not the sum of the per-platform counts. Somebody who
+--    opens the Android app and the website on the same Tuesday has tested on
+--    one day, and adding the two buckets would have told them two.
+--
+-- Platform attribution is reported where the client supplied one. `android`,
+-- `ios` and `web` are the three `record_session_open` narrows to; anything
+-- else it stores as NULL, which is counted here as `unattributed` rather than
+-- quietly folded into one of the named buckets.
+--
+-- Days are UTC days, because that is what the deduplication index is built on
+-- (`product_events_one_session_per_day_idx`, three-argument `date_trunc`).
+-- Re-bucketing into Indian days here would produce a number that disagrees
+-- with every other engagement figure in the product and, worse, could count
+-- one event twice at the boundary.
 
-create or replace function public.beta_observed_android(
+create or replace function public.beta_observed_activity(
   p_profile uuid,
-  p_from date
+  p_from date,
+  p_to timestamptz
 )
 returns jsonb
 language sql
@@ -1135,24 +1306,42 @@ stable
 security definer
 set search_path = public
 as $fn$
-  select jsonb_build_object(
-    'days', coalesce(count(distinct (e.occurred_at at time zone 'UTC')::date), 0),
-    'last_seen_at', max(e.occurred_at)
+  with window_bounds as (
+    select
+      case when p_from is null then null
+           else (p_from::timestamp at time zone 'Asia/Kolkata') end as starts_at,
+      p_to as ends_at
+  ),
+  inside as (
+    select
+      (e.occurred_at at time zone 'UTC')::date as on_day,
+      e.platform,
+      e.occurred_at
+    from public.product_events e, window_bounds w
+    where w.starts_at is not null
+      and e.actor = p_profile
+      and e.event = 'session_opened'
+      and e.occurred_at >= w.starts_at
+      and (w.ends_at is null or e.occurred_at <= w.ends_at)
   )
-  from public.product_events e
-  where e.actor = p_profile
-    and e.event = 'session_opened'
-    and e.platform = 'android'
-    and (
-      p_from is null
-      or e.occurred_at >= (p_from::timestamp at time zone 'Asia/Kolkata')
-    );
+  select jsonb_build_object(
+    /* Rule 3: one row per distinct day, however many platforms made it. */
+    'days',          (select count(distinct on_day) from inside),
+    'android_days',  (select count(distinct on_day) from inside where platform = 'android'),
+    'web_days',      (select count(distinct on_day) from inside where platform = 'web'),
+    'ios_days',      (select count(distinct on_day) from inside where platform = 'ios'),
+    'unattributed_days',
+                     (select count(distinct on_day) from inside where platform is null),
+    'last_seen_at',  (select max(occurred_at) from inside),
+    'window_from',   (select starts_at from window_bounds),
+    'window_to',     (select ends_at from window_bounds)
+  );
 $fn$;
 
-comment on function public.beta_observed_android(uuid, date) is
-  'Days this member opened the Android app since a date, from session_opened. Evidence of use, never evidence of Play opt-in.';
+comment on function public.beta_observed_activity(uuid, date, timestamptz) is
+  'Distinct days this member opened Eraya INSIDE the testing window, split by platform. Zero before the clock starts. Evidence of use -- never of Play opt-in, and never of where the Android build came from.';
 
-revoke execute on function public.beta_observed_android(uuid, date) from public, anon, authenticated;
+revoke execute on function public.beta_observed_activity(uuid, date, timestamptz) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 12. Where one participant has got to
@@ -1164,8 +1353,9 @@ revoke execute on function public.beta_observed_android(uuid, date) from public,
 -- tester gets told they are done and then refused.
 --
 -- Every boolean it returns is accompanied by the SOURCE of the fact. The
--- dashboard renders that source as words -- "you told us", "we confirmed",
--- "we have seen" -- because the difference is the whole of promise 3.
+-- dashboard renders that source as words -- "you told us", "we added you to
+-- the list", "we looked at what you sent", "we have seen the app open" --
+-- because the difference is the whole of promise 3.
 
 create or replace function public.beta_participant_state(p_participant uuid)
 returns jsonb
@@ -1176,6 +1366,7 @@ set search_path = public
 as $fn$
 declare
   pt public.beta_participants%rowtype;
+  camp public.beta_campaigns%rowtype;
   terms jsonb;
   today_ist date := (now() at time zone 'Asia/Kolkata')::date;
   interim_days integer;
@@ -1187,11 +1378,15 @@ declare
   observed jsonb;
   reward_row public.beta_rewards%rowtype;
   ready boolean;
+  account_age_hours numeric;
+  account_origin text;
 begin
   select * into pt from public.beta_participants where id = p_participant;
   if not found then
     return null;
   end if;
+
+  select * into camp from public.beta_campaigns where id = pt.campaign_id;
 
   terms := public.beta_agreed_terms(p_participant);
 
@@ -1206,16 +1401,23 @@ begin
    limit 1;
 
   /*
-   * Days of testing completed, counted inclusively from the start date.
+   * ❗ FULL DAYS ELAPSED since the recorded commencement, not calendar days
+   * touched.
    *
-   * A participant who started on the 1st has completed day 1 on the 1st, so
-   * the 14th is their fourteenth day and the requirement is met that evening.
-   * The alternative -- a plain subtraction -- quietly asks for fifteen days
-   * and would be discovered by somebody on their deadline.
+   * The first version counted inclusively -- start on the 1st, and the 14th
+   * was "day 14" -- which let somebody file their final write-up after
+   * thirteen days and a few hours. Google's own requirement is phrased as
+   * fourteen days opted in, and a programme that asks for fourteen and
+   * accepts thirteen has made its own stated requirement decorative.
+   *
+   * So this is a plain subtraction: start on the 1st, and the 14th full day
+   * has elapsed on the 15th. `beta_submit_feedback` reads the SAME value
+   * through `testing.complete`, so the form cannot open before the floor the
+   * reward is judged against.
    */
   days_tested := case
     when pt.testing_started_on is null then 0
-    else greatest(0, (today_ist - pt.testing_started_on) + 1)
+    else greatest(0, today_ist - pt.testing_started_on)
   end;
 
   testing_done := pt.testing_started_on is not null
@@ -1224,7 +1426,46 @@ begin
   final_done   := (final_at is not null)
                   or not (terms ->> 'final_feedback_required')::boolean;
 
-  observed := public.beta_observed_android(pt.profile_id, pt.testing_started_on);
+  /*
+   * Bounded at both ends: nothing before the clock started, nothing after
+   * this participant's own final deadline. A member who has been using Eraya
+   * for months contributes zero until they report an install.
+   */
+  observed := public.beta_observed_activity(
+    pt.profile_id,
+    pt.testing_started_on,
+    (terms ->> 'final_deadline')::timestamptz
+  );
+
+  /*
+   * Did they already have an Eraya account, or did the campaign bring them?
+   *
+   * One input -- `account_created_at`, snapshot from `profiles.created_at`
+   * at registration -- and three rules, stated here and nowhere else:
+   *
+   *   existing               the account predates the campaign's registration
+   *                          window opening. They were already a member when
+   *                          the campaign went out.
+   *   joined_to_register     created within 24 hours before they registered,
+   *                          and after the window opened. The campaign is why
+   *                          they are on Eraya at all.
+   *   joined_during_campaign created after the window opened but more than a
+   *                          day before registering. They arrived while the
+   *                          campaign was running and joined it later, which
+   *                          is neither of the above and should not be filed
+   *                          as either.
+   *
+   * ❗ This is a classification OF THE REGISTRATION, not a property of the
+   * member. Nothing is written to `profiles`, and the programme's own terms
+   * already say that being an existing member earns nothing.
+   */
+  account_age_hours := extract(epoch from (pt.registered_at - pt.account_created_at)) / 3600.0;
+  account_origin := case
+    when camp.id is null then 'unknown'
+    when pt.account_created_at < camp.registration_opens_at then 'existing'
+    when account_age_hours <= 24 then 'joined_to_register'
+    else 'joined_during_campaign'
+  end;
 
   select * into reward_row from public.beta_rewards where participant_id = p_participant;
 
@@ -1250,17 +1491,42 @@ begin
     'registered_at',  pt.registered_at,
     'play_email',     pt.play_email,
     'withdrawn_at',   pt.withdrawn_at,
+    'withdrawn_source', pt.withdrawn_source,
     'terms',          terms,
     'accepted_terms_version', pt.accepted_terms_version,
 
-    /* Promise 3: four kinds of knowledge, kept apart. */
+    /* Where they came from, and whether the campaign brought them. */
+    'recruitment', jsonb_build_object(
+      'source',             pt.recruitment_source,
+      'account_created_at', pt.account_created_at,
+      'account_origin',     account_origin,
+      'prior_account',      account_origin = 'existing'
+    ),
+
+    /*
+     * Promise 3: FIVE kinds of knowledge about Google Play, kept apart.
+     *
+     *   invited_at            an administrator added this address to the
+     *                         Play tester list. An act, not a state, and no
+     *                         evidence whatever that the person opted in.
+     *   enrolled_at           the participant says they opted in.
+     *   installed_at          the participant says they installed it.
+     *   evidence_reviewed_at  an administrator looked at evidence the
+     *                         participant supplied and judged it good.
+     *   observed              Eraya saw the app open. Use, not opt-in, and
+     *                         not proof the build came from Play.
+     *
+     * The Play Console contributes none of these per person -- it reports an
+     * aggregate opted-in count and nothing addressable. That number lives on
+     * the campaign and is never divided across these rows.
+     */
     'self_reported', jsonb_build_object(
       'enrolled_at',  pt.enrolment_self_reported_at,
       'installed_at', pt.install_self_reported_at
     ),
     'administrator', jsonb_build_object(
-      'invited_at',             pt.invited_at,
-      'enrolment_confirmed_at', pt.enrolment_confirmed_at
+      'invited_at',           pt.invited_at,
+      'evidence_reviewed_at', pt.evidence_reviewed_at
     ),
     'observed', observed,
 
@@ -1278,9 +1544,10 @@ begin
       'final_required', (terms ->> 'final_feedback_required')::boolean,
       'final_at',       final_at,
       'final_complete', final_done,
-      /* Final feedback opens only once the testing period is actually over.
-         A tester who writes it on day two has not tested for fourteen days,
-         and letting them file it would make the requirement decorative. */
+      /* Final feedback opens only once the full testing period has ELAPSED.
+         `testing_done` is fourteen full days from the recorded start, and
+         `beta_submit_feedback` reads this same value -- so a form that opens
+         and a submission that is accepted cannot disagree. */
       'final_open',     testing_done and final_at is null
                         and now() <= (terms ->> 'final_deadline')::timestamptz,
       'deadline',       (terms ->> 'final_deadline')::timestamptz,
@@ -1329,7 +1596,8 @@ create or replace function public.beta_register(
   p_android boolean,
   p_adult boolean,
   p_india boolean,
-  p_terms_version text
+  p_terms_version text,
+  p_source text default null
 )
 returns uuid
 language plpgsql
@@ -1344,6 +1612,23 @@ declare
   new_id uuid;
   kind public.account_kind;
   suspended timestamptz;
+  joined_at timestamptz;
+  /*
+   * ❗ NARROWED, never stored as given.
+   *
+   * `p_source` arrives from a query string by way of a cookie, which is to
+   * say from a link anybody can edit. It is matched against the closed list
+   * and anything else -- a typo, a tracking blob, a hundred kilobytes of
+   * someone's idea of a joke -- becomes `unknown`. Refusing the registration
+   * instead would let an edited link lock somebody out of the programme;
+   * storing it as given would make the column an open write channel.
+   */
+  source text := case
+    when lower(btrim(coalesce(p_source, ''))) in
+      ('instagram', 'website', 'invite', 'whatsapp', 'email', 'other')
+    then lower(btrim(p_source))
+    else 'unknown'
+  end;
 begin
   if me is null then
     raise exception 'beta_not_signed_in';
@@ -1367,7 +1652,8 @@ begin
    * The dashboard asks them to finish it, because testing the app means using
    * the app.
    */
-  select p.account_kind, p.suspended_at into kind, suspended
+  select p.account_kind, p.suspended_at, p.created_at
+    into kind, suspended, joined_at
     from public.profiles p where p.id = me;
 
   if kind is null then
@@ -1414,16 +1700,21 @@ begin
     confirmed_android, confirmed_adult, confirmed_play_india,
     accepted_terms_version,
     agreed_min_testing_days, agreed_min_interim_days,
-    agreed_final_feedback, agreed_reward_months, agreed_final_deadline
+    agreed_final_feedback, agreed_reward_months, agreed_final_deadline,
+    recruitment_source, account_created_at
   )
   values (
     c.id, me, email,
     true, true, true,
     c.terms_version,
     c.min_testing_days, c.min_interim_feedback_days,
-    c.final_feedback_required, c.reward_months, c.final_feedback_deadline
+    c.final_feedback_required, c.reward_months, c.final_feedback_deadline,
+    source, coalesce(joined_at, now())
   )
   returning id into new_id;
+
+  insert into public.beta_events (campaign_id, participant_id, event, actor, note)
+  values (c.id, new_id, 'registered', me, 'source=' || source);
 
   return new_id;
 
@@ -1448,11 +1739,11 @@ exception
 end;
 $fn$;
 
-comment on function public.beta_register(text, boolean, boolean, boolean, text) is
-  'Registers the caller for the current campaign. Enforces the window, the status, the confirmations, the terms version and the participant limit, all server-side and under a row lock.';
+comment on function public.beta_register(text, boolean, boolean, boolean, text, text) is
+  'Registers the caller for the current campaign. Enforces the window, the status, the confirmations, the terms version and the participant limit, all server-side and under a row lock. The recruitment source is narrowed to a closed list.';
 
-revoke execute on function public.beta_register(text, boolean, boolean, boolean, text) from public, anon, authenticated;
-grant execute on function public.beta_register(text, boolean, boolean, boolean, text) to authenticated;
+revoke execute on function public.beta_register(text, boolean, boolean, boolean, text, text) from public, anon, authenticated;
+grant execute on function public.beta_register(text, boolean, boolean, boolean, text, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 14. Reporting a step
@@ -1525,6 +1816,98 @@ comment on function public.beta_report_step(text) is
 
 revoke execute on function public.beta_report_step(text) from public, anon, authenticated;
 grant execute on function public.beta_report_step(text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 14b. Leaving the programme
+-- ---------------------------------------------------------------------------
+--
+-- The terms have always said "you can stop at any time". Until this function
+-- there was no way to do it that did not involve deleting an Eraya account,
+-- which is a wildly disproportionate exit: somebody who no longer wants to
+-- test an app is not somebody who wants to leave the product.
+--
+-- What withdrawing does and does not do:
+--
+--   DOES   stop the programme asking anything further. `beta_report_step` and
+--          `beta_submit_feedback` already refuse a withdrawn participant, and
+--          `ready_for_review` is already false for one, so nothing incomplete
+--          can turn into a reward afterwards.
+--   DOES   take them out of the uninvited export, so Eraya stops adding them
+--          to Google's tester list.
+--   DOES   free a place when the campaign has a participant limit -- the
+--          count in `beta_register` excludes withdrawals.
+--   NOT    delete the registration, the feedback or the screenshots. What
+--          they already told Eraya is still useful and is still theirs to
+--          remove by deleting the account, which is the existing, tested
+--          exit and is unchanged.
+--   NOT    touch `beta_rewards`. ❗ A reward already approved or activated
+--          survives withdrawal untouched. It was earned before they left;
+--          revoking it would be a penalty for leaving that the terms do not
+--          provide for, and `admin_beta_review_reward` remains the only way a
+--          reward is ever taken back, with a reason, by a person.
+--   NOT    remove anybody from the Google Play tester list. Eraya has no API
+--          to do that and would not do it silently if it had one -- leaving
+--          the closed test happens in the Play store, by the participant, and
+--          both the terms and the confirmation screen say so.
+--
+-- `p_confirm` has to be true. Not ceremony: this is the one destructive thing
+-- a participant can do to their own standing in the programme, and a bare
+-- no-argument call that any mis-wired button could make is exactly how
+-- somebody loses a fortnight's credit to a double tap.
+
+create or replace function public.beta_withdraw(p_confirm boolean default false)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  me uuid := (select auth.uid());
+  pt public.beta_participants%rowtype;
+begin
+  if me is null then
+    raise exception 'beta_not_signed_in';
+  end if;
+  if p_confirm is not true then
+    raise exception 'beta_withdrawal_not_confirmed';
+  end if;
+
+  /*
+   * The lock first, so two taps -- or a tap and an administrator's correction
+   * arriving together -- cannot both decide what `withdrawn_at` means.
+   */
+  select p.* into pt from public.beta_participants p
+    join public.beta_campaigns c on c.id = p.campaign_id
+   where p.profile_id = me and c.is_current
+   for update of p;
+
+  if not found then
+    raise exception 'beta_not_registered';
+  end if;
+
+  /* Idempotent. Withdrawing twice is one withdrawal, and the second is not a
+     failure worth showing somebody who has already left. */
+  if pt.withdrawn_at is not null then
+    return public.beta_participant_state(pt.id);
+  end if;
+
+  update public.beta_participants
+     set withdrawn_at = now(),
+         withdrawn_source = 'participant'
+   where id = pt.id;
+
+  insert into public.beta_events (campaign_id, participant_id, event, actor, note)
+  values (pt.campaign_id, pt.id, 'withdrew', me, 'participant');
+
+  return public.beta_participant_state(pt.id);
+end;
+$fn$;
+
+comment on function public.beta_withdraw(boolean) is
+  'The caller leaves the programme. Requires an explicit confirmation, keeps every reward already approved or activated, deletes nothing, and removes nobody from Google Play.';
+
+revoke execute on function public.beta_withdraw(boolean) from public, anon, authenticated;
+grant execute on function public.beta_withdraw(boolean) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 15. Submitting feedback
@@ -1605,6 +1988,11 @@ begin
      * exactly this value, so a second rule in this function could offer a form
      * and then refuse what it collects -- after somebody has written several
      * paragraphs into it.
+     *
+     * ❗ `testing.complete` is now FULL DAYS ELAPSED from the recorded
+     * commencement date -- fourteen of them, by default -- not fourteen
+     * calendar days touched. Somebody who started on the 1st cannot file
+     * this on the 14th. There is no second copy of that arithmetic anywhere.
      */
     if not (state -> 'testing' ->> 'complete')::boolean then
       raise exception 'beta_testing_period_not_finished';
@@ -1828,8 +2216,9 @@ begin
   end if;
 
   with live as (
-    select p.id, p.invited_at, p.enrolment_confirmed_at, p.withdrawn_at,
+    select p.id, p.invited_at, p.evidence_reviewed_at, p.withdrawn_at,
            p.install_self_reported_at, p.enrolment_self_reported_at,
+           p.recruitment_source,
            public.beta_participant_state(p.id) as state
       from public.beta_participants p
      where p.campaign_id = c.id
@@ -1841,7 +2230,20 @@ begin
     'invited',             count(*) filter (where invited_at is not null),
     'reported_enrolled',   count(*) filter (where enrolment_self_reported_at is not null),
     'reported_installed',  count(*) filter (where install_self_reported_at is not null),
-    'confirmed_enrolled',  count(*) filter (where enrolment_confirmed_at is not null),
+    'evidence_reviewed',   count(*) filter (where evidence_reviewed_at is not null),
+    /* Where they came from, and whether the campaign brought them to Eraya
+       at all. Both read off the same rows the counts above do, so the
+       breakdown and the totals cannot disagree. */
+    'by_source', (
+      select coalesce(jsonb_object_agg(s.recruitment_source, s.n), '{}'::jsonb)
+        from (select l.recruitment_source, count(*) as n
+                from live l group by l.recruitment_source) s
+    ),
+    'existing_accounts',  count(*) filter (
+                            where (state -> 'recruitment' ->> 'account_origin') = 'existing'),
+    'new_accounts',       count(*) filter (
+                            where (state -> 'recruitment' ->> 'account_origin')
+                                  in ('joined_to_register', 'joined_during_campaign')),
     /* "Currently testing" is a live state and not a stored one: the clock has
        started and the testing period has not yet been completed. */
     'testing_now',         count(*) filter (
@@ -1879,8 +2281,16 @@ begin
       'play_optin_url', c.play_optin_url,
       'play_install_url', c.play_install_url,
       'instructions_note', c.instructions_note,
-      'terms_version', c.terms_version
+      'terms_version', c.terms_version,
+      /* The Play Console's own aggregate, and when it was read. Google asks
+         for twelve opted in for fourteen days; this is the only figure that
+         speaks to it, and it is a reading rather than a measurement. */
+      'play_optin_count', c.play_optin_count,
+      'play_optin_count_at', c.play_optin_count_at
     ),
+    /* Everything standing between this campaign and an open registration.
+       Empty means the Open button is safe to offer. */
+    'open_blockers', to_jsonb(public.beta_open_blockers(c.id)),
     'counts', result,
     'feedback', (
       select jsonb_build_object(
@@ -1927,7 +2337,8 @@ create or replace function public.admin_beta_participants(
   p_filter text default 'all',
   p_search text default null,
   p_limit integer default 50,
-  p_offset integer default 0
+  p_offset integer default 0,
+  p_source text default null
 )
 returns table (
   id uuid,
@@ -1936,12 +2347,15 @@ returns table (
   play_email text,
   registered_at timestamptz,
   invited_at timestamptz,
-  enrolment_confirmed_at timestamptz,
+  evidence_reviewed_at timestamptz,
   enrolment_self_reported_at timestamptz,
   install_self_reported_at timestamptz,
   testing_started_on date,
   testing_start_source text,
   withdrawn_at timestamptz,
+  withdrawn_source text,
+  recruitment_source text,
+  account_created_at timestamptz,
   admin_note text,
   state jsonb,
   total_count bigint
@@ -1955,6 +2369,14 @@ declare
   needle text := nullif(btrim(coalesce(p_search, '')), '');
   take integer := least(greatest(coalesce(p_limit, 50), 1), 200);
   skip integer := greatest(coalesce(p_offset, 0), 0);
+  /* Narrowed the same way `beta_register` narrows it, so a crafted filter
+     value cannot become a `like` pattern or an unindexed scan. */
+  source text := case
+    when lower(btrim(coalesce(p_source, ''))) in
+      ('instagram', 'website', 'invite', 'whatsapp', 'email', 'other', 'unknown')
+    then lower(btrim(p_source))
+    else null
+  end;
 begin
   if not public.is_moderator() then
     raise exception 'not_authorised';
@@ -1973,6 +2395,7 @@ begin
        or coalesce(pr.first_name, '') ilike '%' || needle || '%'
        or p.profile_id::text = needle
      )
+       and (source is null or p.recruitment_source = source)
   ),
   filtered as (
     select * from matched r
@@ -1981,6 +2404,10 @@ begin
        when 'invited'             then r.invited_at is not null
        when 'reported_enrolled'   then r.enrolment_self_reported_at is not null
        when 'reported_installed'  then r.install_self_reported_at is not null
+       when 'evidence_reviewed'   then r.evidence_reviewed_at is not null
+       when 'existing_accounts'   then (r.st -> 'recruitment' ->> 'account_origin') = 'existing'
+       when 'new_accounts'        then (r.st -> 'recruitment' ->> 'account_origin')
+                                       in ('joined_to_register', 'joined_during_campaign')
        when 'testing'             then (r.st -> 'testing' ->> 'started_on') is not null
                                        and not (r.st -> 'testing' ->> 'complete')::boolean
                                        and r.withdrawn_at is null
@@ -1992,9 +2419,11 @@ begin
      end
   )
   select f.id, f.profile_id, f.pr_first_name, f.play_email, f.registered_at,
-         f.invited_at, f.enrolment_confirmed_at, f.enrolment_self_reported_at,
+         f.invited_at, f.evidence_reviewed_at, f.enrolment_self_reported_at,
          f.install_self_reported_at, f.testing_started_on, f.testing_start_source,
-         f.withdrawn_at, f.admin_note, f.st,
+         f.withdrawn_at, f.withdrawn_source,
+         f.recruitment_source, f.account_created_at,
+         f.admin_note, f.st,
          count(*) over () as total_count
     from filtered f
    order by f.registered_at desc
@@ -2002,11 +2431,11 @@ begin
 end;
 $fn$;
 
-comment on function public.admin_beta_participants(text, text, integer, integer) is
-  'Paged, searchable participant list for moderators. Carries a first name and nothing else from the profile -- never a photograph, a city or a message.';
+comment on function public.admin_beta_participants(text, text, integer, integer, text) is
+  'Paged, searchable, source-filterable participant list for moderators. Carries a first name and nothing else from the profile -- never a photograph, a city or a message.';
 
-revoke execute on function public.admin_beta_participants(text, text, integer, integer) from public, anon, authenticated;
-grant execute on function public.admin_beta_participants(text, text, integer, integer) to authenticated;
+revoke execute on function public.admin_beta_participants(text, text, integer, integer, text) from public, anon, authenticated;
+grant execute on function public.admin_beta_participants(text, text, integer, integer, text) to authenticated;
 
 /*
  * The CSV export, which is the whole of the Play Console integration.
@@ -2055,11 +2484,16 @@ grant execute on function public.admin_beta_play_emails(boolean) to authenticate
 -- Two separate acts, because they are two separate facts.
 --
 -- "Invited" means an administrator pasted this address into the Play Console
--- tester list. "Enrolment confirmed" means an administrator later looked and
--- saw that the person actually opted in. Merging them into one tick would
--- produce a dashboard that tells somebody they are enrolled because an email
--- address was typed somewhere, which is precisely the kind of claim promise 3
--- exists to prevent.
+-- tester list. ❗ That is all it means. Being on Google's tester list is not
+-- being opted in to the test: the list is addresses a developer typed, and
+-- the person at the address may never follow the link. Merging the two into
+-- one tick would produce a dashboard telling somebody they are enrolled
+-- because an email address was typed somewhere, which is precisely the kind
+-- of claim promise 3 exists to prevent.
+--
+-- "Evidence reviewed" is the second act, and it is about something the
+-- PARTICIPANT sent -- see the function below for why it is not, and cannot
+-- be, a reading of the Play Console.
 --
 -- Both take an array, because the realistic workflow is exporting fifty
 -- addresses, pasting them into the Console in one go, and coming back to tick
@@ -2119,9 +2553,32 @@ comment on function public.admin_beta_mark_invited(uuid[], boolean) is
 revoke execute on function public.admin_beta_mark_invited(uuid[], boolean) from public, anon, authenticated;
 grant execute on function public.admin_beta_mark_invited(uuid[], boolean) to authenticated;
 
-create or replace function public.admin_beta_confirm_enrolment(
+/*
+ * ❗ This was `admin_beta_confirm_enrolment`, and what it claimed was wrong.
+ *
+ * It recorded "a moderator read the Play Console and saw that this person is
+ * opted in". The Play Console does not offer that. Testing -> Closed testing
+ * -> Testers reports HOW MANY testers are opted in -- the figure Google's own
+ * twelve-testers-for-fourteen-days requirement is measured against -- and it
+ * does not say which addresses they are. There is no per-tester status to
+ * read, and this project has no Console API to ask one of.
+ *
+ * So the workflow this used to demand was impossible: an administrator was
+ * being asked to tick a box against evidence that does not exist, and the
+ * only ways to fill it in were to guess or to copy the self-report. Either
+ * would have turned the strongest column in the schema into a laundered
+ * version of the weakest.
+ *
+ * What it records now is a real act with real evidence behind it: a moderator
+ * looked at something the PARTICIPANT supplied -- a screenshot of Play's
+ * "You're a tester" page, the build information from the app, an answer in a
+ * feedback thread -- and judged it good. The aggregate Console figure goes on
+ * the campaign, through `admin_beta_record_play_optin_count`, where an
+ * aggregate belongs.
+ */
+create or replace function public.admin_beta_review_evidence(
   p_participants uuid[],
-  p_confirmed boolean default true
+  p_reviewed boolean default true
 )
 returns integer
 language plpgsql
@@ -2144,14 +2601,14 @@ begin
 
   with changed as (
     update public.beta_participants p
-       set enrolment_confirmed_at = case when p_confirmed then now() else null end,
-           enrolment_confirmed_by = case when p_confirmed then me else null end
+       set evidence_reviewed_at = case when p_reviewed then now() else null end,
+           evidence_reviewed_by = case when p_reviewed then me else null end
      where p.id = any(p_participants)
-       and (p.enrolment_confirmed_at is null) = p_confirmed
+       and (p.evidence_reviewed_at is null) = p_reviewed
     returning p.id
   )
   insert into public.beta_events (participant_id, event, actor)
-  select c.id, case when p_confirmed then 'enrolment_confirmed' else 'enrolment_unconfirmed' end, me
+  select c.id, case when p_reviewed then 'evidence_reviewed' else 'evidence_review_withdrawn' end, me
     from changed c;
 
   get diagnostics touched = row_count;
@@ -2160,11 +2617,129 @@ begin
 end;
 $fn$;
 
-comment on function public.admin_beta_confirm_enrolment(uuid[], boolean) is
-  'Records that a moderator saw these people opted in on the Play Console. The strongest evidence this programme has, and still a person reading a page.';
+comment on function public.admin_beta_review_evidence(uuid[], boolean) is
+  'Records that a moderator reviewed evidence the participant supplied. NOT a Play Console check -- the Console reports only an aggregate opted-in count.';
 
-revoke execute on function public.admin_beta_confirm_enrolment(uuid[], boolean) from public, anon, authenticated;
-grant execute on function public.admin_beta_confirm_enrolment(uuid[], boolean) to authenticated;
+revoke execute on function public.admin_beta_review_evidence(uuid[], boolean) from public, anon, authenticated;
+grant execute on function public.admin_beta_review_evidence(uuid[], boolean) to authenticated;
+
+/*
+ * The aggregate the Console actually shows, written down.
+ *
+ * One number, the moment it was read, and who read it. This is how Eraya
+ * tracks Google's twelve-opted-in-for-fourteen-days requirement without
+ * pretending to know anything about an individual: the Console says "9
+ * testers", a moderator types 9, and the admin screen can say how far off
+ * production access the campaign is.
+ *
+ * Deliberately NOT derived from anything, and deliberately NOT joined to
+ * participants. Every other number on that screen is computed from rows
+ * Eraya owns; this one is a reading of somebody else's page and is labelled
+ * with when it was taken, because it is stale the moment it is saved.
+ */
+create or replace function public.admin_beta_record_play_optin_count(p_count integer default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  me uuid := (select auth.uid());
+  c_id uuid;
+begin
+  if not public.is_moderator() then
+    raise exception 'not_authorised';
+  end if;
+  if p_count is not null and p_count < 0 then
+    raise exception 'beta_optin_count_negative';
+  end if;
+
+  select id into c_id from public.beta_campaigns where is_current;
+  if c_id is null then
+    raise exception 'beta_no_campaign';
+  end if;
+
+  update public.beta_campaigns
+     set play_optin_count = p_count,
+         play_optin_count_at = case when p_count is null then null else now() end,
+         play_optin_count_by = case when p_count is null then null else me end
+   where id = c_id;
+
+  insert into public.beta_events (campaign_id, event, actor, note)
+  values (c_id, 'play_optin_count_recorded', me,
+          'Play Console aggregate: ' || coalesce(p_count::text, 'cleared'));
+
+  return (select to_jsonb(x) from public.beta_campaigns x where x.id = c_id);
+end;
+$fn$;
+
+comment on function public.admin_beta_record_play_optin_count(integer) is
+  'Stores the aggregate opted-in tester count a moderator read in the Play Console, with the moment it was read. Never divided across participants.';
+
+revoke execute on function public.admin_beta_record_play_optin_count(integer) from public, anon, authenticated;
+grant execute on function public.admin_beta_record_play_optin_count(integer) to authenticated;
+
+/*
+ * Recording, or reversing, a withdrawal.
+ *
+ * Two real cases. Somebody writes in to say they are stopping rather than
+ * finding the button; and somebody taps the button, regrets it, and has no
+ * way back -- `beta_participants_one_per_member` means they cannot simply
+ * register again, so without this a mis-tap would be final.
+ *
+ * `withdrawn_source` records which of the two happened, and reversing one
+ * clears it: a screen must never show an administrator's act as the
+ * participant's own decision, in either direction.
+ *
+ * Like `beta_withdraw`, this leaves `beta_rewards` alone in both directions.
+ */
+create or replace function public.admin_beta_set_withdrawn(
+  p_participant uuid,
+  p_withdrawn boolean,
+  p_note text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  me uuid := (select auth.uid());
+  pt public.beta_participants%rowtype;
+begin
+  if not public.is_moderator() then
+    raise exception 'not_authorised';
+  end if;
+
+  select * into pt from public.beta_participants
+   where id = p_participant for update;
+  if not found then
+    raise exception 'beta_participant_not_found';
+  end if;
+
+  if (pt.withdrawn_at is not null) = coalesce(p_withdrawn, false) then
+    return public.beta_participant_state(p_participant);
+  end if;
+
+  update public.beta_participants
+     set withdrawn_at = case when p_withdrawn then now() else null end,
+         withdrawn_source = case when p_withdrawn then 'administrator' else null end
+   where id = p_participant;
+
+  insert into public.beta_events (campaign_id, participant_id, event, actor, note)
+  values (pt.campaign_id, p_participant,
+          case when p_withdrawn then 'withdrawn_by_administrator' else 'withdrawal_reversed' end,
+          me, nullif(btrim(coalesce(p_note, '')), ''));
+
+  return public.beta_participant_state(p_participant);
+end;
+$fn$;
+
+comment on function public.admin_beta_set_withdrawn(uuid, boolean, text) is
+  'A moderator records a withdrawal somebody reported out of band, or reverses one taken by mistake. Rewards already approved or activated are untouched either way.';
+
+revoke execute on function public.admin_beta_set_withdrawn(uuid, boolean, text) from public, anon, authenticated;
+grant execute on function public.admin_beta_set_withdrawn(uuid, boolean, text) to authenticated;
 
 /*
  * Correcting the testing start date.
@@ -2542,6 +3117,70 @@ revoke execute on function public.admin_beta_update_campaign(jsonb) from public,
 grant execute on function public.admin_beta_update_campaign(jsonb) to authenticated;
 
 /*
+ * ❗ What has to be true before registration can be opened.
+ *
+ * Returned as a list rather than raised, so the administration screen can
+ * show every outstanding item at once and disable the Open button, instead
+ * of an operator discovering them one refused click at a time.
+ *
+ * Each one is a way the campaign would fail the people in it:
+ *
+ *   play_optin_url / play_install_url
+ *     missing  -- the dashboard renders its steps with no links, so somebody
+ *     who registers has no way to join the test and the programme asks them
+ *     to do something it has not told them how to do. These cannot be
+ *     guessed: both come out of the Console for this specific track.
+ *
+ *   testing_window_too_short
+ *     The last person allowed to START testing must still be able to FINISH.
+ *     Somebody commencing on `testing_start_deadline` needs
+ *     `min_testing_days` full days to elapse and then has to file a final
+ *     write-up before `final_feedback_deadline`. If the arithmetic does not
+ *     leave room, the campaign is advertising a reward that a late
+ *     registrant is mathematically unable to earn -- and they would only
+ *     find out on the last day. Compared in Indian days, which is the
+ *     calendar `beta_participant_state` counts in.
+ *
+ *   registration_window_passed
+ *     Opening a campaign whose window has already closed produces a `closed`
+ *     phase and a public page that says registration has ended, which is not
+ *     what the operator who pressed Open meant.
+ *
+ * This is NOT a table constraint. `timestamptz + interval` is only STABLE --
+ * day arithmetic depends on the session TimeZone -- so it cannot appear in a
+ * `check`. It is enforced where the decision is taken instead.
+ */
+create or replace function public.beta_open_blockers(p_campaign uuid)
+returns text[]
+language sql
+stable
+security definer
+set search_path = public
+as $fn$
+  select coalesce(
+    array_remove(array[
+      case when c.play_optin_url is null then 'play_optin_url' end,
+      case when c.play_install_url is null then 'play_install_url' end,
+      case
+        when ((c.testing_start_deadline at time zone 'Asia/Kolkata')::date
+              + c.min_testing_days)
+             > (c.final_feedback_deadline at time zone 'Asia/Kolkata')::date
+        then 'testing_window_too_short'
+      end,
+      case when c.registration_closes_at <= now() then 'registration_window_passed' end
+    ], null),
+    array[]::text[]
+  )
+  from public.beta_campaigns c
+  where c.id = p_campaign;
+$fn$;
+
+comment on function public.beta_open_blockers(uuid) is
+  'Everything that must be settled before registration may open: both Play URLs, a testing window a last-day registrant can actually finish, and a window that has not already passed.';
+
+revoke execute on function public.beta_open_blockers(uuid) from public, anon, authenticated;
+
+/*
  * Opening, pausing and closing.
  *
  * Separate from the patch because it is the one edit with consequences for
@@ -2552,6 +3191,10 @@ grant execute on function public.admin_beta_update_campaign(jsonb) to authentica
  * Going back to `draft` from anything else is refused once anybody has
  * registered. A draft is invisible to the public, so that transition would
  * make a live campaign vanish from under the people in it.
+ *
+ * And `open` is refused outright while `beta_open_blockers` has anything to
+ * say. Pausing and closing are never blocked -- stopping is always allowed,
+ * whatever state the configuration is in.
  */
 create or replace function public.admin_beta_set_status(p_status text)
 returns jsonb
@@ -2562,6 +3205,7 @@ as $fn$
 declare
   me uuid := (select auth.uid());
   c public.beta_campaigns%rowtype;
+  blockers text[];
 begin
   if not public.is_moderator() then
     raise exception 'not_authorised';
@@ -2581,6 +3225,18 @@ begin
     raise exception 'beta_cannot_redraft_with_participants';
   end if;
 
+  /*
+   * Checked inside the lock and against the row just read, so a save that
+   * cleared a Play URL a moment ago cannot be raced past this.
+   */
+  if p_status = 'open' then
+    blockers := public.beta_open_blockers(c.id);
+    if cardinality(blockers) > 0 then
+      raise exception 'beta_cannot_open: %', array_to_string(blockers, ', ')
+        using hint = 'Settle these on the campaign before opening registration.';
+    end if;
+  end if;
+
   update public.beta_campaigns set status = p_status where id = c.id;
 
   insert into public.beta_events (campaign_id, event, actor, note)
@@ -2589,6 +3245,9 @@ begin
   return (select to_jsonb(x) from public.beta_campaigns x where x.id = c.id);
 end;
 $fn$;
+
+comment on function public.admin_beta_set_status(text) is
+  'Opens, pauses or closes the current campaign. Opening is refused while beta_open_blockers has anything outstanding; pausing and closing never are.';
 
 revoke execute on function public.admin_beta_set_status(text) from public, anon, authenticated;
 grant execute on function public.admin_beta_set_status(text) to authenticated;
@@ -2749,6 +3408,38 @@ grant execute on function public.admin_beta_review_reward(uuid, text, text) to a
 -- complimentary twelve-month period must commence when Premium becomes
 -- available and the reward is activated" is the requirement, and it is kept
 -- by `now()` appearing here and nowhere upstream.
+--
+-- ---------------------------------------------------------------------------
+-- ❗ The member who is ALREADY paying, which the first version of this broke
+-- ---------------------------------------------------------------------------
+--
+-- It inserted a fresh `subscriptions` row unconditionally. Two things were
+-- wrong with that, and the first is not subtle:
+--
+--   1. `subscriptions_one_live_per_profile` is a partial unique index over
+--      `status in ('pending','trialing','active','past_due')`. A member with
+--      any live subscription would have made that insert raise
+--      `unique_violation`, and activation would have failed outright with an
+--      opaque constraint name. The one participant most likely to hit it is
+--      an enthusiastic existing member who bought Premium the week it opened.
+--
+--   2. Even had it inserted, `my_membership_for` picks the row with the
+--      LATEST `current_period_end`, so a twelve-month complimentary term
+--      granted on top of eight paid months would have overlapped them and
+--      quietly swallowed four of the twelve. Nobody is shortened, but the
+--      reward would not have been the full year it was promised as.
+--
+-- So the term STACKS, using the same shape `settle_payment` already uses for
+-- a renewal: lock the live row, take `greatest(now(), its end)` as the base,
+-- add the reward's months. A member with no live subscription gets a new
+-- complimentary row; a member with one keeps every day they paid for and
+-- gains the full reward on top of it.
+--
+-- On an existing row the update is deliberately narrow -- the end date, and
+-- `status` back to `active` if a cancellation had been scheduled. It does
+-- NOT rewrite `provider`, `plan_id`, `is_introductory` or `periods_billed`:
+-- those describe a purchase that really happened, and overwriting them with
+-- `none` would erase the fact that this member paid Eraya money.
 
 insert into public.ops_config (key, value) values
   ('beta_rewards_activation_enabled', 'false'::jsonb)
@@ -2766,6 +3457,10 @@ declare
   plan_id uuid;
   sub_id uuid;
   enabled boolean;
+  live public.subscriptions%rowtype;
+  base timestamptz;
+  ends_at timestamptz;
+  stacked boolean := false;
 begin
   if not public.is_moderator() then
     raise exception 'not_authorised';
@@ -2779,11 +3474,18 @@ begin
       using hint = 'Premium is not ready. Set ops_config.beta_rewards_activation_enabled to true when it is.';
   end if;
 
+  /*
+   * The reward row is locked first and everything below is decided inside
+   * that lock, so two administrators clicking Activate together produce one
+   * subscription: the second waits, then reads `activated` and returns it.
+   */
   select * into r from public.beta_rewards where id = p_reward for update;
   if not found then
     raise exception 'beta_reward_not_found';
   end if;
   if r.status = 'activated' then
+    /* Idempotent, and the guarantee rather than a convenience -- a double
+       click must not grant a second twelve months. */
     return to_jsonb(r);
   end if;
   if r.status <> 'approved' then
@@ -2803,13 +3505,50 @@ begin
     raise exception 'beta_no_matching_plan';
   end if;
 
-  insert into public.subscriptions
-    (profile_id, plan_id, status, provider, started_at,
-     current_period_start, current_period_end, is_introductory, periods_billed)
-  values
-    (r.profile_id, plan_id, 'active', 'none', now(),
-     now(), now() + make_interval(months => r.months), false, 0)
-  returning id into sub_id;
+  /*
+   * The live term, if there is one, locked. Same read and same ordering as
+   * `settle_payment`: two grants arriving together cannot both read the
+   * same expiry and each add a year to it, which would lose one of them.
+   */
+  select * into live
+    from public.subscriptions
+   where profile_id = r.profile_id
+     and status in ('pending', 'trialing', 'active', 'past_due')
+   order by current_period_end desc nulls last
+   limit 1
+     for update;
+
+  base := greatest(now(), coalesce(live.current_period_end, now()));
+  ends_at := base + make_interval(months => r.months);
+
+  if live.id is null then
+    insert into public.subscriptions
+      (profile_id, plan_id, status, provider, started_at,
+       current_period_start, current_period_end, is_introductory, periods_billed)
+    values
+      (r.profile_id, plan_id, 'active', 'none', now(),
+       now(), ends_at, false, 0)
+    returning id into sub_id;
+  else
+    /*
+     * Narrow on purpose. `provider`, `plan_id`, `is_introductory` and
+     * `periods_billed` describe a purchase that happened and are not this
+     * function's to rewrite. `cancel_at` is cleared because a term that has
+     * just been extended by a year is not ending on the date somebody
+     * scheduled before it was.
+     */
+    update public.subscriptions
+       set status = 'active',
+           current_period_end = ends_at,
+           started_at = coalesce(started_at, now()),
+           current_period_start = coalesce(current_period_start, now()),
+           cancel_at = null,
+           cancelled_at = null,
+           ended_at = null
+     where id = live.id
+     returning id into sub_id;
+    stacked := true;
+  end if;
 
   update public.beta_rewards
      set status = 'activated', activated_at = now(), subscription_id = sub_id
@@ -2818,14 +3557,16 @@ begin
 
   insert into public.beta_events (participant_id, reward_id, campaign_id, event, actor, note)
   values (r.participant_id, r.id, r.campaign_id, 'reward_activated', me,
-          r.months || ' months, subscription ' || sub_id::text);
+          r.months || ' months to ' || ends_at::text
+          || case when stacked then ', stacked onto an existing term' else ', new complimentary term' end
+          || ', subscription ' || sub_id::text);
 
   return to_jsonb(r);
 end;
 $fn$;
 
 comment on function public.admin_beta_activate_reward(uuid) is
-  'Turns an approved reward into a complimentary subscription term. Refuses while ops_config.beta_rewards_activation_enabled is false, which is how it ships. Writes no payment row.';
+  'Turns an approved reward into a complimentary term of the promised length, stacked on top of any existing paid term rather than overlapping it. Idempotent, gated on ops_config, and writes no payment row.';
 
 revoke execute on function public.admin_beta_activate_reward(uuid) from public, anon, authenticated;
 grant execute on function public.admin_beta_activate_reward(uuid) to authenticated;
@@ -2836,8 +3577,21 @@ grant execute on function public.admin_beta_activate_reward(uuid) to authenticat
 --
 -- Created so the dates can be edited rather than invented, and `draft` so that
 -- applying this migration announces nothing. `beta_public_campaign` returns no
--- rows for a draft, so `/beta` renders its "nothing running" state from the
--- moment the migration lands until somebody deliberately opens it.
+-- rows for a draft, so `/beta-testers` renders its "nothing running" state
+-- from the moment the migration lands until somebody deliberately opens it.
+--
+-- It also cannot be opened as it stands: both Play URLs are null, so
+-- `beta_open_blockers` has two entries and `admin_beta_set_status('open')`
+-- refuses. That is the intended state and not an oversight -- pressing Open
+-- becomes possible only after a person has pasted the two addresses out of
+-- the Console.
+--
+-- ❗ The dates satisfy the window check by one day, deliberately. Somebody
+-- starting on the last permitted day (12 January IST) completes fourteen
+-- FULL days on 26 January, and the final deadline is the end of 26 January.
+-- Moving `testing_start_deadline` later, or `final_feedback_deadline`
+-- earlier, without moving the other will make the campaign un-openable --
+-- which is the check doing its job rather than a configuration bug.
 --
 -- The dates are the provisional ones from the brief, written as Indian
 -- midnights and stored as the instants they correspond to. Registration opens

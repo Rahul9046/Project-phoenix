@@ -29,13 +29,14 @@ const publicPaths = [
   /*
    * The Android download, which an Instagram link points straight at.
    *
-   * `/beta` is the address it used to have, and it is still deliberately
-   * absent — but for a different reason since 2026-12-21. It no longer 308s
-   * here: it is the beta testers programme, a real page with its own content
-   * in six languages. It stays out of this list because it is a CAMPAIGN page
-   * with an end date, and this file is a written list of pages Eraya would be
-   * glad to have found months from now. The Instagram campaign points people
-   * at it directly, which is what it is for.
+   * `/beta` is the address it used to have and still 308s here, so it is
+   * absent because a redirect is not a page to index.
+   *
+   * `/beta-testers` — the beta testers programme, a real page with its own
+   * content in six languages — is absent for a different reason. It is a
+   * CAMPAIGN page with an end date, and this file is a written list of pages
+   * Eraya would be glad to have found months from now. The Instagram
+   * campaign points people at it directly, which is what it is for.
    */
   "/download",
   "/pricing",

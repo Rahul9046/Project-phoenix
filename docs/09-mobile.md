@@ -473,7 +473,7 @@ iOS is decided, the sentence changes because the fact changed.
 part of a direct install is a system dialog that appears after the download. It
 says the permission Android asks for is about **this one install**. It does not
 tell anybody to switch on installing from unknown sources and leave it on, and
-must never be edited to. `/beta` was the old address and 308s to `/download`.
+must never be edited to. `/beta` was the old address and still 308s to `/download` — the beta testers programme is at `/beta-testers` precisely so that this keeps working.
 
 ### Payments in a directly distributed build
 
