@@ -8,6 +8,27 @@ Built 2026-12-21 and corrected the same day before anything was merged. The
 migration is `20261221100100_beta_rewards_programme.sql` and the campaign it
 seeds is `closed-beta-2`, in **draft**.
 
+## Where it stands (verified 2026-12-29)
+
+| | |
+| --- | --- |
+| Migration | **applied to production** — 80 migrations, `beta_campaigns` seeded |
+| Web | deployed; `/beta-testers` answers 200 and is public |
+| Campaign | `closed-beta-2`, **`status = 'draft'`** |
+| `beta_open_blockers` | **`[]`** — both Play URLs set 2026-12-22, window current |
+| Registration window | 24 Dec 2026 – 11 Jan 2027 IST |
+| Participants / feedback | **0 / 0** |
+| `beta_rewards_activation_enabled` | **false** |
+
+Because the campaign is `draft`, `beta_public_campaign` returns no rows and
+`/beta-testers` renders "No testing programme is running just now". That is
+the portal working, not failing. The single remaining step to recruit is
+`admin_beta_set_status('open')` from `/admin/beta` — a deliberate human act,
+and the one thing nothing in this repository will do on its own.
+
+❗ A report that `/beta` "redirects to the download page" is **not a defect**.
+See the routes table below: the programme has always been `/beta-testers`.
+
 ---
 
 ## Why it exists

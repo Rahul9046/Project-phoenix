@@ -37,8 +37,12 @@ export { privacyPolicy, termsOfService, communityGuidelines };
  * Deliberately NOT in `legalDocuments` and NOT in `legalRoutes`. Those two are
  * "the documents the site publishes at a fixed address", which the sitemap,
  * the footer and the mobile app's legal screen all walk; this one belongs to a
- * campaign, is rendered inside `/beta`, and would otherwise turn up in a
- * footer long after the campaign it describes had finished.
+ * campaign, is rendered inside `/beta-testers`, and would otherwise turn up in
+ * a footer long after the campaign it describes had finished.
+ *
+ * ❗ Not `/beta`. That address is the old Android download page and still 308s
+ * to `/download`; the programme — and therefore these terms — is at
+ * `/beta-testers`. See `app/beta/page.tsx` for why the redirect is kept.
  */
 export { betaProgrammeTerms, BETA_TERMS_EFFECTIVE_DATE, BETA_TERMS_VERSION };
 
