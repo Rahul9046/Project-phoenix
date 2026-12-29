@@ -1521,6 +1521,33 @@ export const en = {
     stepFinalBody:
       "Once your {days} days of testing are complete, this unlocks and you can send your last piece of feedback.",
 
+    stepGroupTitle: "Join the testers' group",
+    stepGroupBody:
+      "Google Play reads its tester list from a Google Group, so joining the group is what puts you on the test. Open the link below, sign in, and join.",
+    stepGroupCta: "Open the Eraya beta testers group",
+    sameAccountTitle: "Use the same Google account for both",
+    sameAccountBody:
+      "Join the group with the Google account you gave us, and use that same account on Google Play. If the two differ, Google will not see you as a tester and the store will simply say the app is unavailable, with nothing to explain why. The account you gave us is:",
+    stepOptInBodyGroup:
+      "Once you are in the group, open the link below on the phone signed in to that same Google account, and accept. If Google says you are not a tester, your group membership has not reached the test yet \u2014 leave it a little while and try again.",
+    troubleTitle: "If Google Play says the app is not available",
+    troubleAccount:
+      "Check which Google account the Play Store is signed in to. It has to be {email}.",
+    troubleGroup:
+      "Check that you are actually in the group. If your request is still waiting, the test cannot see you yet.",
+    troubleOptIn:
+      "Open the opt-in link above and accept it. Being in the group is not the same as having joined the test.",
+    troubleWait:
+      "Leave it a few hours. Google takes a while to carry a new group member through to the test, and longer on a new account.",
+    troubleCache:
+      "On the phone, clear the Play Store's cache in Android settings and open the store again. This fixes a surprising number of these.",
+    troubleStillStuck:
+      "Still stuck after a day? Write to us through the feedback form below. Tell us which Google account you used and we will look.",
+    evidenceGroupNotChecked:
+      "We cannot see who is in the Google Group either. Joining it happens on Google's website, so the date above is the day you told us you had joined \u2014 not a membership we have checked.",
+    requirementGroup:
+      "Join the Eraya testers' group on Google Groups, with the Google account you give us. Google Play reads that group to decide who is on the test.",
+    markGroupJoined: "I have joined the group",
     markEnrolled: "I have joined the test on Google Play",
     markInstalled: "I have installed the app from Google Play",
     marked: "Recorded. Thank you.",

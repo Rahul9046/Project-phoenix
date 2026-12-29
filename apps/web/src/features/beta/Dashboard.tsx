@@ -138,6 +138,17 @@ export async function BetaDashboard({
   const withdrawn = p.withdrawnAt !== null;
   const blocked = p.feedback.pastDeadline || withdrawn;
 
+  /*
+   * Which enrolment journey this participant is on.
+   *
+   * Read from the participant's own state rather than from the campaign,
+   * because `beta_participant_state` resolves it from the campaign row the
+   * participant actually belongs to -- and a dashboard that read the campaign
+   * separately could render the group journey for somebody registered under
+   * the manual one during the moment an operator switches the mode.
+   */
+  const groupJourney = p.enrolmentMode === "google_group";
+
   const rewardLine: { key: TranslationKey; vars?: Record<string, string | number> } =
     p.reward.status === "approved"
       ? { key: "beta.rewardApproved", vars: { months: p.reward.months } }
@@ -210,30 +221,104 @@ export async function BetaDashboard({
 
           <Panel title={t("beta.stepsTitle")}>
             <ol className="mt-6 space-y-7">
-              <Step
-                index={1}
-                title={t("beta.stepWaitTitle")}
-                body={t("beta.stepWaitBody")}
-                done={p.administrator.invitedAt !== null}
-              >
-                {/*
-                  ❗ "We added you to the list", never "you are enrolled".
-                  Being on Google's tester list is an address a developer
-                  typed; whether the person followed the link is the next
-                  step, which only they can report.
-                */}
-                {p.administrator.invitedAt ? (
-                  <p className="mt-2 text-sm text-ink">
-                    {t("beta.evidenceWeAddedYou")} ·{" "}
-                    {istDate(p.administrator.invitedAt)}
-                  </p>
-                ) : null}
-              </Step>
+              {/*
+                Step one is the whole difference between the two journeys.
+
+                On a `google_group` campaign the participant joins a group and
+                Google Play reads that group, so there is nothing to wait for
+                and nobody to chase — which is why the step has a link and a
+                button rather than a reassurance.
+
+                On an `email_list` campaign somebody has to paste their
+                address into the Console by hand, so the honest instruction is
+                still "wait". That branch is unchanged, because campaigns that
+                ran that way are still readable and a future one may run that
+                way again.
+              */}
+              {groupJourney ? (
+                <Step
+                  index={1}
+                  title={t("beta.stepGroupTitle")}
+                  body={t("beta.stepGroupBody")}
+                  done={p.selfReported.groupJoinedAt !== null}
+                >
+                  {campaign?.groupUrl ? (
+                    <p className="mt-3">
+                      <a
+                        href={campaign.groupUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="text-[0.96rem] text-ember-text underline underline-offset-4"
+                      >
+                        {t("beta.stepGroupCta")}
+                      </a>
+                    </p>
+                  ) : null}
+
+                  {/*
+                    ❗ The one mistake that breaks the whole journey silently.
+
+                    Google matches the tester list by Google account. Somebody
+                    who joins the group with a personal address and then opens
+                    Play signed in as somebody else is simply not a tester,
+                    and the only symptom is a store page that says the app is
+                    unavailable. It is stated here, with the address they gave
+                    us spelled out, rather than in a help article.
+                  */}
+                  <div className="mt-4 rounded-xl border border-line bg-sand px-4 py-3">
+                    <p className="text-[0.95rem] font-medium text-ink">
+                      {t("beta.sameAccountTitle")}
+                    </p>
+                    <p className="mt-1 text-[0.93rem] leading-relaxed text-ink-muted">
+                      {t("beta.sameAccountBody")}
+                    </p>
+                    <p className="mt-2 break-all text-[0.93rem] font-medium text-ink">
+                      {p.playEmail}
+                    </p>
+                  </div>
+
+                  {p.selfReported.groupJoinedAt ? (
+                    <p className="mt-3 text-sm text-ink-subtle">
+                      {t("beta.evidenceYouSaid")} ·{" "}
+                      {istDate(p.selfReported.groupJoinedAt)}
+                    </p>
+                  ) : blocked ? null : (
+                    <StepButton
+                      step="group_joined"
+                      labelKey="beta.markGroupJoined"
+                    />
+                  )}
+                </Step>
+              ) : (
+                <Step
+                  index={1}
+                  title={t("beta.stepWaitTitle")}
+                  body={t("beta.stepWaitBody")}
+                  done={p.administrator.invitedAt !== null}
+                >
+                  {/*
+                    ❗ "We added you to the list", never "you are enrolled".
+                    Being on Google's tester list is an address a developer
+                    typed; whether the person followed the link is the next
+                    step, which only they can report.
+                  */}
+                  {p.administrator.invitedAt ? (
+                    <p className="mt-2 text-sm text-ink">
+                      {t("beta.evidenceWeAddedYou")} ·{" "}
+                      {istDate(p.administrator.invitedAt)}
+                    </p>
+                  ) : null}
+                </Step>
+              )}
 
               <Step
                 index={2}
                 title={t("beta.stepOptInTitle")}
-                body={t("beta.stepOptInBody")}
+                body={
+                  groupJourney
+                    ? t("beta.stepOptInBodyGroup")
+                    : t("beta.stepOptInBody")
+                }
                 done={p.selfReported.enrolledAt !== null}
               >
                 {campaign?.playOptInUrl ? (
@@ -300,6 +385,49 @@ export async function BetaDashboard({
                   </p>
                   <p className="mt-2 text-[0.93rem] leading-relaxed text-ink-muted">
                     {t("beta.stepUninstallSafe")}
+                  </p>
+                </div>
+
+                {/*
+                  ❗ "The store says the app is not available."
+
+                  This is the single most common thing that goes wrong, it
+                  looks exactly like a broken programme, and it is almost
+                  always one of four ordinary causes. It is rendered on the
+                  install step rather than on a help page because the person
+                  who needs it is standing in the Play store right now, and
+                  the alternative is that they write to support or give up.
+
+                  Group membership can take Google a little while to reach
+                  the track, which is why the wait is named with a number
+                  rather than left as "later" -- an unbounded wait is what
+                  makes somebody conclude it will never work.
+                */}
+                <div className="mt-4 rounded-xl border border-line bg-canvas px-4 py-3">
+                  <p className="text-[0.95rem] font-medium text-ink">
+                    {t("beta.troubleTitle")}
+                  </p>
+                  <ol className="mt-2 grid gap-2 pl-5">
+                    <li className="list-decimal text-[0.93rem] leading-relaxed text-ink-muted">
+                      {t("beta.troubleAccount", { email: p.playEmail })}
+                    </li>
+                    {groupJourney ? (
+                      <li className="list-decimal text-[0.93rem] leading-relaxed text-ink-muted">
+                        {t("beta.troubleGroup")}
+                      </li>
+                    ) : null}
+                    <li className="list-decimal text-[0.93rem] leading-relaxed text-ink-muted">
+                      {t("beta.troubleOptIn")}
+                    </li>
+                    <li className="list-decimal text-[0.93rem] leading-relaxed text-ink-muted">
+                      {t("beta.troubleWait")}
+                    </li>
+                    <li className="list-decimal text-[0.93rem] leading-relaxed text-ink-muted">
+                      {t("beta.troubleCache")}
+                    </li>
+                  </ol>
+                  <p className="mt-3 text-[0.93rem] leading-relaxed text-ink-subtle">
+                    {t("beta.troubleStillStuck")}
                   </p>
                 </div>
 
@@ -434,6 +562,21 @@ export async function BetaDashboard({
             <p className="mt-3 text-[0.93rem] leading-relaxed text-ink-subtle">
               {t("beta.evidenceNotProofOfPlay")}
             </p>
+            {/*
+              ❗ Self-service changed who does the work, not what Eraya can
+              see. Joining a group is something the participant does on
+              Google's website; there is no Groups API here and the Console
+              still reports only an aggregate opted-in count. Saying so is
+              the same promise as the two sentences above it, extended to the
+              one new step — and it is said here rather than left implied,
+              because a journey with no administrator in it reads as if the
+              system must be checking.
+            */}
+            {groupJourney ? (
+              <p className="mt-3 text-[0.93rem] leading-relaxed text-ink-subtle">
+                {t("beta.evidenceGroupNotChecked")}
+              </p>
+            ) : null}
           </Panel>
 
           <Panel title={t("beta.feedbackTitle")}>

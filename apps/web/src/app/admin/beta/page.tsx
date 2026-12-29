@@ -82,6 +82,8 @@ const BLOCKER_LABELS: Record<string, string> = {
     "The Google Play opt-in URL is not set. Without it the dashboard shows the steps with no link to follow.",
   play_install_url:
     "The Google Play install URL is not set. Without it a tester who opts in has nowhere to install from.",
+  group_url:
+    "This campaign enrols through a Google Group and no group URL is set. Without it a registered participant is asked to join a group the page cannot name, which is the whole journey.",
   testing_window_too_short:
     "Somebody starting on the last permitted day could not finish. The final feedback deadline must be at least the minimum testing days after the testing start deadline.",
   registration_window_passed:
@@ -160,6 +162,16 @@ export default async function AdminBetaPage({
 
   const pages = Math.max(1, Math.ceil(participants.total / PAGE_SIZE));
 
+  /*
+   * Whether this campaign enrols through a Google Group.
+   *
+   * Decides which tiles, filters and exports this screen offers. Read from
+   * the campaign rather than inferred from `groupUrl` being set, so clearing
+   * the URL by accident surfaces as an open blocker instead of silently
+   * reverting the screen to the manual workflow.
+   */
+  const groupJourney = overview?.campaign?.enrolmentMode === "google_group";
+
   return (
     <div className="mx-auto w-full max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
       <h1 className="text-heading text-ink">Beta programme</h1>
@@ -194,12 +206,36 @@ export default async function AdminBetaPage({
         <>
           <div className="mt-10 grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
             <Stat label="Registered" value={overview.counts.registered} />
-            <Stat
-              label="Awaiting invitation"
-              value={overview.counts.awaitingInvitation}
-              hint="export, then mark invited"
-            />
-            <Stat label="Invited" value={overview.counts.invited} hint="administrator" />
+            {/*
+              ❗ The invitation tiles are hidden on a Google Group campaign,
+              not zeroed.
+
+              Nobody is added by hand, so "Awaiting invitation: 12" would read
+              as a queue of work an operator has to clear — and the work does
+              not exist. The counts are still returned by
+              `admin_beta_overview`, because they are the only record of what
+              happened on a campaign that ran the other way.
+            */}
+            {groupJourney ? (
+              <Stat
+                label="Reported joined group"
+                value={overview.counts.reportedGroupJoined}
+                hint="they said so — not verified"
+              />
+            ) : (
+              <>
+                <Stat
+                  label="Awaiting invitation"
+                  value={overview.counts.awaitingInvitation}
+                  hint="export, then mark invited"
+                />
+                <Stat
+                  label="Invited"
+                  value={overview.counts.invited}
+                  hint="administrator"
+                />
+              </>
+            )}
             <Stat
               label="Reported enrolled"
               value={overview.counts.reportedEnrolled}
@@ -315,20 +351,34 @@ export default async function AdminBetaPage({
           </div>
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
-            <Link
-              href="/admin/beta/emails"
-              prefetch={false}
-              className="rounded-full bg-ember px-5 py-2 text-label text-surface"
-            >
-              Export uninvited addresses (CSV)
-            </Link>
-            <Link
-              href="/admin/beta/emails?all=1"
-              prefetch={false}
-              className="rounded-full border border-line px-5 py-2 text-label text-ink-muted"
-            >
-              Export all addresses
-            </Link>
+            {/*
+              ❗ No CSV on a Google Group campaign.
+
+              The Console reads the group, so an exported list of addresses
+              has nowhere to be pasted — and offering the button would invite
+              an operator to do by hand the work this mode exists to remove,
+              adding people to a list Google is not reading. The route still
+              exists and still works for a historical `email_list` campaign;
+              it is this screen that stops advertising it.
+            */}
+            {groupJourney ? null : (
+              <>
+                <Link
+                  href="/admin/beta/emails"
+                  prefetch={false}
+                  className="rounded-full bg-ember px-5 py-2 text-label text-surface"
+                >
+                  Export uninvited addresses (CSV)
+                </Link>
+                <Link
+                  href="/admin/beta/emails?all=1"
+                  prefetch={false}
+                  className="rounded-full border border-line px-5 py-2 text-label text-ink-muted"
+                >
+                  Export all addresses
+                </Link>
+              </>
+            )}
             <Link
               href="/admin/beta/feedback"
               className="rounded-full border border-line-strong px-5 py-2 text-label text-ink"
@@ -364,7 +414,13 @@ export default async function AdminBetaPage({
           </h2>
 
           <nav className="mt-4 flex flex-wrap gap-2" aria-label="Filter participants">
-            {PARTICIPANT_FILTERS.map((key) => (
+            {PARTICIPANT_FILTERS.filter(
+              /* The invitation filters describe a step that does not happen
+                 on a group campaign, so they would always return nothing. */
+              (key) =>
+                !groupJourney ||
+                (key !== "awaiting_invitation" && key !== "invited"),
+            ).map((key) => (
               <Link
                 key={key}
                 href={query({ filter: key, page: 1 })}

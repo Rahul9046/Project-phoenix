@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   asBoolean,
   asDict,
+  asEnrolmentMode,
   asNumber,
   asPhase,
   asText,
@@ -57,6 +58,7 @@ export const loadPublicCampaign = cache(async (): Promise<PublicCampaign | null>
       row.participant_limit === null ? null : asNumber(row.participant_limit),
     spacesLeft: row.spaces_left === null ? null : asNumber(row.spaces_left),
     termsVersion: String(row.terms_version),
+    enrolmentMode: asEnrolmentMode(row.enrolment_mode),
   };
 });
 
@@ -91,8 +93,10 @@ export const loadMyStatus = cache(async (): Promise<MyStatus | null> => {
           finalFeedbackDeadline: String(c.final_feedback_deadline ?? ""),
           rewardMonths: asNumber(c.reward_months, 12),
           termsVersion: String(c.terms_version ?? ""),
+          enrolmentMode: asEnrolmentMode(c.enrolment_mode),
           playOptInUrl: asText(c.play_optin_url),
           playInstallUrl: asText(c.play_install_url),
+          groupUrl: asText(c.group_url),
           instructionsNote: asText(c.instructions_note),
         }
       : null,

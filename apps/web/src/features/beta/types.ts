@@ -83,6 +83,30 @@ export function severityKey(value: string | null): TranslationKey | null {
 /** draft is never rendered: the public read returns no rows for one. */
 export type CampaignPhase = "draft" | "upcoming" | "open" | "paused" | "closed";
 
+/**
+ * How testers reach Google Play's tester list.
+ *
+ * `email_list` is the original behaviour and the column default, so every
+ * campaign written before December 2026 reads back as one: an administrator
+ * exports a CSV and pastes addresses into the Console. `google_group` is
+ * self-service -- the Console reads a Google Group and participants join it
+ * themselves, so no invitation step exists at all.
+ *
+ * ❗ Narrowed by `asEnrolmentMode`, which falls back to `email_list`. That is
+ * the safe direction: the manual journey tells somebody to wait for a person,
+ * which is merely slow, whereas defaulting to the group journey would show a
+ * "Join the group" step with no group behind it.
+ */
+export const ENROLMENT_MODES = ["email_list", "google_group"] as const;
+
+export type EnrolmentMode = (typeof ENROLMENT_MODES)[number];
+
+export function asEnrolmentMode(value: unknown): EnrolmentMode {
+  return ENROLMENT_MODES.includes(value as EnrolmentMode)
+    ? (value as EnrolmentMode)
+    : "email_list";
+}
+
 export type PublicCampaign = {
   id: string;
   slug: string;
@@ -101,6 +125,8 @@ export type PublicCampaign = {
   /** Null when there is no limit, which is the normal case. */
   spacesLeft: number | null;
   termsVersion: string;
+  /** Which journey the recruiting page should describe. Never the group URL. */
+  enrolmentMode: EnrolmentMode;
 };
 
 /**
@@ -156,8 +182,21 @@ export type ParticipantState = {
     finalDeadline: string;
   };
   recruitment: ParticipantRecruitment;
-  /** What the participant told us. Their word, kept as their word. */
-  selfReported: { enrolledAt: string | null; installedAt: string | null };
+  /** Which journey this participant is on, read from their campaign. */
+  enrolmentMode: EnrolmentMode;
+  /**
+   * What the participant told us. Their word, kept as their word.
+   *
+   * ❗ `groupJoinedAt` is NOT verified and cannot be. There is no Google
+   * Groups API here, and the Play Console reports only how many testers are
+   * opted in -- never which. It sits beside the other two self-reports
+   * precisely so nothing is tempted to file it under `administrator`.
+   */
+  selfReported: {
+    groupJoinedAt: string | null;
+    enrolledAt: string | null;
+    installedAt: string | null;
+  };
   /**
    * What a moderator did, and what they reviewed.
    *
@@ -216,9 +255,18 @@ export type MyStatus = {
     finalFeedbackDeadline: string;
     rewardMonths: number;
     termsVersion: string;
-    /** Only populated for a registered participant. */
+    /** Public, exactly as it is on the recruiting page. */
+    enrolmentMode: EnrolmentMode;
+    /**
+     * Only populated for a registered participant.
+     *
+     * `groupUrl` is withheld from everybody else for the same reason as the
+     * two Play URLs: joining the group is what puts an address on Google's
+     * tester list, so publishing it opens the closed test to the world.
+     */
     playOptInUrl: string | null;
     playInstallUrl: string | null;
+    groupUrl: string | null;
     instructionsNote: string | null;
   } | null;
   participant: ParticipantState | null;
@@ -337,7 +385,9 @@ export function readParticipantState(raw: unknown): ParticipantState | null {
           : "unknown",
       priorAccount: asBoolean(recruitment.prior_account),
     },
+    enrolmentMode: asEnrolmentMode(d.enrolment_mode),
     selfReported: {
+      groupJoinedAt: asText(self.group_joined_at),
       enrolledAt: asText(self.enrolled_at),
       installedAt: asText(self.installed_at),
     },

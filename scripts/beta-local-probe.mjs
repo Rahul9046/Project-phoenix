@@ -2417,6 +2417,249 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------
+  section("§17b Self-service enrolment through a Google Group");
+  // ---------------------------------------------------------------------
+  //
+  // The journey the Play Console was switched to: participants join a Google
+  // Group and the Console reads it, so no address is pasted in by hand and no
+  // invitation exists to wait for.
+  //
+  // What is asserted here is the part that is easy to get wrong in the
+  // flattering direction -- that removing the administrator from the journey
+  // did not quietly turn an unverifiable claim into a verified fact.
+
+  {
+    await setCampaign({
+      enrolment_mode: "google_group",
+      group_url: "https://groups.google.com/g/eraya-beta-testers",
+    });
+
+    /*
+     * The recruiting page needs the mode so it can list the right steps, and
+     * must NOT be given the group URL. Joining the group is what puts an
+     * address on Google's tester list, so a published group URL opens the
+     * closed test to anybody who reads the page source.
+     */
+    const visitor = await rpc(null, "beta_public_campaign");
+    const row = Array.isArray(visitor.body) ? visitor.body[0] : null;
+    ok(
+      row?.enrolment_mode === "google_group",
+      "the public read carries the enrolment mode, so the page lists the right steps",
+      String(row?.enrolment_mode),
+    );
+    ok(
+      row !== null && !("group_url" in row),
+      "❗ and withholds the group URL, which is the door to the closed test",
+      Object.keys(row ?? {}).join(","),
+    );
+
+    /*
+     * ❗ The direct table read, because a function that withholds a column
+     * does nothing about PostgREST. This is the assertion that caught the
+     * original migration handing `play_optin_url` to anonymous callers.
+     */
+    const leak = await asVisitor(
+      "/rest/v1/beta_campaigns?select=group_url&limit=1",
+    );
+    const leakBody = await leak.text();
+    ok(
+      leak.status >= 400 || !leakBody.includes("groups.google.com"),
+      "❗ and an anonymous table read cannot reach it either",
+      `${leak.status} ${leakBody.slice(0, 120)}`,
+    );
+  }
+
+  {
+    /*
+     * A registered participant is given the group URL, and nobody else is --
+     * the same boundary the two Play URLs sit behind.
+     */
+    const mine = await rpc(tokens.tester, "beta_my_status");
+    ok(
+      mine.body?.campaign?.group_url === "https://groups.google.com/g/eraya-beta-testers",
+      "a registered participant is given the group URL",
+      String(mine.body?.campaign?.group_url),
+    );
+
+    const outsider = await rpc(tokens.outsider, "beta_my_status");
+    ok(
+      (outsider.body?.campaign?.group_url ?? null) === null,
+      "❗ a signed-in visitor who has not registered is not",
+      String(outsider.body?.campaign?.group_url),
+    );
+  }
+
+  {
+    /*
+     * ❗ Prior state first, because this section needs a LIVE participant.
+     *
+     * §14b withdraws the tester and then has an administrator record the
+     * withdrawal -- that is what §14b is about -- so by here they are
+     * withdrawn and `beta_report_step` refuses them, correctly. Reinstating
+     * through the admin function rather than by writing the column keeps this
+     * section honest about using the same door an operator would.
+     */
+    await rpc(tokens.moderator, "admin_beta_set_withdrawn", {
+      p_participant: (await participantOf("tester")).id,
+      p_withdrawn: false,
+    });
+
+    /* And a clean slate for the step itself, so "twice" means twice. */
+    await db
+      .from("beta_participants")
+      .update({ group_join_self_reported_at: null })
+      .eq("profile_id", ids.tester);
+
+    /*
+     * The new step, and the only thing about it that matters: it is recorded
+     * as a CLAIM. It lands in `self_reported` beside the other two and
+     * nothing in `administrator` moves.
+     */
+    const before = await rpc(tokens.tester, "beta_my_status");
+    const adminBefore = JSON.stringify(
+      before.body?.participant?.administrator ?? {},
+    );
+    const readyBefore = before.body?.participant?.ready_for_review ?? null;
+
+    const reported = await rpc(tokens.tester, "beta_report_step", {
+      p_step: "group_joined",
+    });
+    ok(
+      reported.status === 200 &&
+        reported.body?.self_reported?.group_joined_at !== null &&
+        reported.body?.self_reported?.group_joined_at !== undefined,
+      "a participant can report joining the group themselves",
+      JSON.stringify(reported.body?.self_reported ?? {}).slice(0, 140),
+    );
+    ok(
+      JSON.stringify(reported.body?.administrator ?? {}) === adminBefore,
+      "❗ and it changes nothing an administrator is said to have done",
+      `${adminBefore} -> ${JSON.stringify(reported.body?.administrator ?? {})}`,
+    );
+
+    /*
+     * `coalesce`, like the other two reports. A participant who leaves and
+     * rejoins the group has not undone the day they first joined it, and a
+     * second press must not move the date -- the same reasoning that stops a
+     * re-reported install restarting somebody's fourteen days.
+     */
+    const first = reported.body?.self_reported?.group_joined_at;
+    const again = await rpc(tokens.tester, "beta_report_step", {
+      p_step: "group_joined",
+    });
+    ok(
+      again.body?.self_reported?.group_joined_at === first,
+      "❗ reporting twice does not move the date",
+      `${first} -> ${again.body?.self_reported?.group_joined_at}`,
+    );
+
+    /*
+     * ❗ The promise self-service must not quietly break.
+     *
+     * A reward that gated on the group join would turn on a claim Eraya
+     * cannot check -- which is the same mistake as gating it on an
+     * administrator's tick, pointed the other way. So reporting the join
+     * must not move `ready_for_review` by itself, in either direction.
+     *
+     * Asserted by comparison rather than against a literal, because this
+     * fixture's readiness depends on everything §4 to §16 did to it. What is
+     * being tested is that the group join is not a term of it.
+     */
+    ok(
+      (again.body?.ready_for_review ?? null) === readyBefore,
+      "❗ and joining the group is not a term of earning the reward",
+      `${readyBefore} -> ${again.body?.ready_for_review}`,
+    );
+  }
+
+  {
+    /*
+     * The fifth open blocker. A campaign that asks somebody to join a group
+     * and cannot name it has asked them to do something it has not explained.
+     */
+    await setCampaign({ group_url: null, status: "paused" });
+
+    const blocked = await rpc(tokens.moderator, "admin_beta_set_status", {
+      p_status: "open",
+    });
+    ok(
+      raised(blocked, "group_url"),
+      "❗ a Google Group campaign cannot open without a group",
+      JSON.stringify(blocked.body ?? {}).slice(0, 160),
+    );
+
+    /*
+     * ❗ And the blocker is conditional on the MODE, not merely on the column.
+     * An unconditional check would make every historical `email_list`
+     * campaign unopenable -- the compatibility promise this migration is
+     * built around.
+     */
+    await setCampaign({ enrolment_mode: "email_list" });
+    const emailList = await rpc(tokens.moderator, "admin_beta_overview");
+    ok(
+      Array.isArray(emailList.body?.open_blockers) &&
+        !emailList.body.open_blockers.includes("group_url"),
+      "❗ but an email-list campaign with no group is not blocked by it",
+      JSON.stringify(emailList.body?.open_blockers),
+    );
+
+    await setCampaign({
+      enrolment_mode: "google_group",
+      group_url: "https://groups.google.com/g/eraya-beta-testers",
+      status: "open",
+    });
+  }
+
+  {
+    /* The constraint, so a typo cannot become the only door to the test. */
+    const bad = await rpc(tokens.moderator, "admin_beta_update_campaign", {
+      p_patch: { group_url: "https://example.com/g/eraya-beta-testers" },
+    });
+    ok(
+      bad.status >= 400,
+      "❗ a group URL that is not a Google Groups address is refused",
+      `${bad.status} ${JSON.stringify(bad.body ?? {}).slice(0, 120)}`,
+    );
+
+    const stillRight = await rpc(tokens.tester, "beta_my_status");
+    ok(
+      stillRight.body?.campaign?.group_url ===
+        "https://groups.google.com/g/eraya-beta-testers",
+      "and the good one is still in place after the refusal",
+      String(stillRight.body?.campaign?.group_url),
+    );
+
+    const badMode = await rpc(tokens.moderator, "admin_beta_update_campaign", {
+      p_patch: { enrolment_mode: "carrier_pigeon" },
+    });
+    ok(
+      raised(badMode, "beta_unknown_enrolment_mode"),
+      "❗ and an enrolment mode nobody implemented is refused by name",
+      JSON.stringify(badMode.body ?? {}).slice(0, 140),
+    );
+  }
+
+  {
+    /* The moderator's count of the new step, which counts claims. */
+    const overview = await rpc(tokens.moderator, "admin_beta_overview");
+    ok(
+      (overview.body?.counts?.reported_group_joined ?? 0) >= 1,
+      "the overview counts who said they joined",
+      String(overview.body?.counts?.reported_group_joined),
+    );
+    ok(
+      overview.body?.campaign?.enrolment_mode === "google_group" &&
+        overview.body?.campaign?.group_url ===
+          "https://groups.google.com/g/eraya-beta-testers",
+      "and a moderator can read both new fields back to configure them",
+      JSON.stringify({
+        mode: overview.body?.campaign?.enrolment_mode,
+        url: overview.body?.campaign?.group_url,
+      }),
+    );
+  }
+
+  // ---------------------------------------------------------------------
   section("§18  A reward stacks onto a paid term; it never overlaps one");
   // ---------------------------------------------------------------------
   //

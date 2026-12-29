@@ -116,7 +116,7 @@ export async function withdrawFromBeta(confirmed: boolean): Promise<BetaResult> 
 }
 
 export async function reportBetaStep(
-  step: "enrolled" | "installed",
+  step: "group_joined" | "enrolled" | "installed",
 ): Promise<BetaResult> {
   const supabase = await createClient();
 

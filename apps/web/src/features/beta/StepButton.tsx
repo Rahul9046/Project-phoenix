@@ -23,8 +23,11 @@ export function StepButton({
   step,
   labelKey,
 }: {
-  step: "enrolled" | "installed";
-  labelKey: "beta.markEnrolled" | "beta.markInstalled";
+  step: "group_joined" | "enrolled" | "installed";
+  labelKey:
+    | "beta.markGroupJoined"
+    | "beta.markEnrolled"
+    | "beta.markInstalled";
 }) {
   const t = useT();
   const router = useRouter();
