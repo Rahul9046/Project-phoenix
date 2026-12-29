@@ -47,6 +47,35 @@ const MIGRATION = path.join(
   "supabase/migrations/20261221100100_beta_rewards_programme.sql",
 );
 
+/*
+ * The Google Group enrolment migration, replayed after the original.
+ *
+ * ❗ The restore has to reproduce the schema as it is NOW, not as the first
+ * migration left it. Replaying only the original puts the 17-column
+ * `beta_public_campaign` back over the 18-column one this migration
+ * installed, and Postgres refuses that outright:
+ *
+ *   ERROR: cannot change return type of existing function
+ *
+ * which fails the restore, leaves the database half-mutated, and reports it
+ * as a missed mutation. Measured here before it was fixed.
+ */
+const MIGRATION_GROUP = path.join(
+  root,
+  "supabase/migrations/20261229100100_beta_google_group_enrolment.sql",
+);
+
+/*
+ * Where the group migration stops being schema and starts being data.
+ *
+ * Everything above this marker is `alter table ... if not exists`, `create or
+ * replace function` and grants -- all safely replayable. Below it is the one
+ * `update` that points the live campaign at the Google Group, and replaying
+ * THAT would overwrite campaign fields a mutation is deliberately holding,
+ * which is not what a function restore is for.
+ */
+const GROUP_DATA_FROM = "-- 10. This campaign runs on the group";
+
 function die(...lines) {
   console.error("");
   for (const line of lines) console.error(line);
@@ -151,9 +180,44 @@ function restore() {
       /\ncreate policy "([^"]+)"\s*\n\s*on ([A-Za-z_.]+)/g,
       (_whole, name, table) =>
         `\ndrop policy if exists "${name}" on ${table};\ncreate policy "${name}"\n  on ${table}`,
+    )
+    /*
+     * ❗ The third rewrite, and the reason is the same as the other two:
+     * Postgres has no in-place replacement for the thing being restored.
+     *
+     * `beta_public_campaign` RETURNS TABLE, and the group enrolment migration
+     * added a column to that list. Replaying the original's 17-column
+     * `create or replace` over the 18-column live version is refused with
+     * 42P13 -- so the restore fails, the database is left half-mutated, and
+     * the harness grades a real mutation as missed. Dropping first is safe:
+     * nothing holds a dependency on this function, and the group migration
+     * replayed immediately afterwards puts the current form back.
+     */
+    .replace(
+      /\ncreate or replace function public\.beta_public_campaign\(\)/g,
+      "\ndrop function if exists public.beta_public_campaign();" +
+        "\ncreate function public.beta_public_campaign()",
     );
 
   sql(replayable, "restore");
+
+  /*
+   * Then the Google Group migration, schema only.
+   *
+   * A third rewrite is needed on the way through for the same class of
+   * reason as the two above: the original defines `beta_public_campaign`
+   * with `create or replace`, and the replay above has just reinstated its
+   * 17-column form. This migration's own `drop function if exists` handles
+   * that, so the slice below is replayed verbatim -- but it is sliced, to
+   * stop before the campaign `update`.
+   */
+  const groupText = fs.readFileSync(MIGRATION_GROUP, "utf8");
+  const dataAt = groupText.indexOf(GROUP_DATA_FROM);
+  if (dataAt === -1) {
+    die(`Could not find "${GROUP_DATA_FROM}" in the group migration.`);
+  }
+
+  sql(groupText.slice(0, dataAt), "restore (google group)");
 }
 
 /**
@@ -624,6 +688,154 @@ const MUTATIONS = [
         insert into public.beta_events (participant_id, reward_id, campaign_id, event, actor, note)
         values (r.participant_id, r.id, r.campaign_id, 'reward_activated', me, 'mutation');
         return to_jsonb(r);
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "the group URL is granted to anonymous callers",
+    why: "the Google Group is the door to the closed test -- published, it lets anybody with the anon key join the group, land on Google's tester list and install a build that is meant to be closed, while the function that withholds it still looks correct",
+    expect: ["❗ and an anonymous table read cannot reach it either"],
+    sql: `
+      grant select (group_url) on public.beta_campaigns to anon, authenticated;`,
+  },
+
+  {
+    name: "the group URL is disclosed to anybody signed in",
+    why: "a signed-in visitor who has not registered -- which is every member of Eraya -- is handed the closed test's door without agreeing to a single term of the programme",
+    sqlFrom: "beta_my_status",
+    expect: ["❗ a signed-in visitor who has not registered is not"],
+    sql: `
+      create or replace function public.beta_my_status()
+      returns jsonb language plpgsql stable security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        c public.beta_campaigns%rowtype;
+        pt_id uuid;
+      begin
+        if me is null then return null; end if;
+        select * into c from public.beta_campaigns where is_current;
+        if not found then return jsonb_build_object('campaign', null, 'participant', null); end if;
+        select p.id into pt_id from public.beta_participants p
+         where p.campaign_id = c.id and p.profile_id = me;
+        return jsonb_build_object(
+          'campaign', jsonb_build_object(
+            'id', c.id, 'slug', c.slug, 'name', c.name, 'status', c.status,
+            'phase', public.beta_phase(c.status, c.registration_opens_at, c.registration_closes_at),
+            'registration_opens_at', c.registration_opens_at,
+            'registration_closes_at', c.registration_closes_at,
+            'testing_start_deadline', c.testing_start_deadline,
+            'final_feedback_deadline', c.final_feedback_deadline,
+            'reward_months', c.reward_months,
+            'terms_version', c.terms_version,
+            'enrolment_mode', c.enrolment_mode,
+            'play_optin_url',   case when pt_id is null then null else c.play_optin_url end,
+            'play_install_url', case when pt_id is null then null else c.play_install_url end,
+            -- ❗ THE MUTATION: no participant check on the group URL.
+            'group_url',        c.group_url,
+            'instructions_note', case when pt_id is null then null else c.instructions_note end
+          ),
+          'participant', case when pt_id is null then null
+                         else public.beta_participant_state(pt_id) end
+        );
+      end;
+      $fn$;`,
+  },
+
+  {
+    name: "a campaign can be opened with no Google Group to join",
+    why: "everybody who registers is told to join a group the page cannot name, on a campaign whose only route to the Play track is that group -- so the whole cohort is stuck at step one with nothing to click and nobody to chase, because self-service means there is no administrator in the loop to notice",
+    expect: ["❗ a Google Group campaign cannot open without a group"],
+    sql: `
+      create or replace function public.beta_open_blockers(p_campaign uuid)
+      returns text[] language sql stable security definer set search_path = public as $fn$
+        select coalesce(
+          array_remove(array[
+            case when c.play_optin_url is null then 'play_optin_url' end,
+            case when c.play_install_url is null then 'play_install_url' end,
+            -- ❗ THE MUTATION: the group is not checked at all.
+            case
+              when ((c.testing_start_deadline at time zone 'Asia/Kolkata')::date
+                    + c.min_testing_days)
+                   > (c.final_feedback_deadline at time zone 'Asia/Kolkata')::date
+              then 'testing_window_too_short'
+            end,
+            case when c.registration_closes_at <= now() then 'registration_window_passed' end
+          ], null),
+          array[]::text[]
+        )
+        from public.beta_campaigns c
+        where c.id = p_campaign;
+      $fn$;`,
+  },
+
+  {
+    name: "the group blocker fires on every campaign, not just group ones",
+    why: "the compatibility promise, broken the other way: every historical email_list campaign becomes permanently unopenable because it has no group and never had one -- and the operator is told to set a field the journey does not use",
+    expect: ["❗ but an email-list campaign with no group is not blocked by it"],
+    sql: `
+      create or replace function public.beta_open_blockers(p_campaign uuid)
+      returns text[] language sql stable security definer set search_path = public as $fn$
+        select coalesce(
+          array_remove(array[
+            case when c.play_optin_url is null then 'play_optin_url' end,
+            case when c.play_install_url is null then 'play_install_url' end,
+            -- ❗ THE MUTATION: the mode is not consulted.
+            case when c.group_url is null then 'group_url' end,
+            case
+              when ((c.testing_start_deadline at time zone 'Asia/Kolkata')::date
+                    + c.min_testing_days)
+                   > (c.final_feedback_deadline at time zone 'Asia/Kolkata')::date
+              then 'testing_window_too_short'
+            end,
+            case when c.registration_closes_at <= now() then 'registration_window_passed' end
+          ], null),
+          array[]::text[]
+        )
+        from public.beta_campaigns c
+        where c.id = p_campaign;
+      $fn$;`,
+  },
+
+  {
+    name: "re-reporting the group join moves the date",
+    why: "the same defect as a re-reported install restarting the testing clock: somebody who taps the button again -- or who leaves and rejoins the group -- has their first join quietly overwritten, and the one date the programme holds about that step stops being the date it happened",
+    expect: ["❗ reporting twice does not move the date"],
+    sql: `
+      create or replace function public.beta_report_step(p_step text)
+      returns jsonb language plpgsql security definer set search_path = public as $fn$
+      declare
+        me uuid := (select auth.uid());
+        pt public.beta_participants%rowtype;
+        today_ist date := (now() at time zone 'Asia/Kolkata')::date;
+      begin
+        if me is null then raise exception 'beta_not_signed_in'; end if;
+        if p_step not in ('group_joined', 'enrolled', 'installed') then
+          raise exception 'beta_unknown_step';
+        end if;
+        select p.* into pt from public.beta_participants p
+          join public.beta_campaigns c on c.id = p.campaign_id
+         where p.profile_id = me and c.is_current
+         for update of p;
+        if not found then raise exception 'beta_not_registered'; end if;
+        if pt.withdrawn_at is not null then raise exception 'beta_withdrawn'; end if;
+        if p_step = 'group_joined' then
+          -- ❗ THE MUTATION: an overwrite rather than a coalesce.
+          update public.beta_participants
+             set group_join_self_reported_at = now()
+           where id = pt.id;
+        elsif p_step = 'enrolled' then
+          update public.beta_participants
+             set enrolment_self_reported_at = coalesce(enrolment_self_reported_at, now())
+           where id = pt.id;
+        else
+          update public.beta_participants
+             set install_self_reported_at = coalesce(install_self_reported_at, now()),
+                 testing_started_on  = coalesce(testing_started_on, today_ist),
+                 testing_start_source = coalesce(testing_start_source, 'self_reported')
+           where id = pt.id;
+        end if;
+        return public.beta_participant_state(pt.id);
       end;
       $fn$;`,
   },

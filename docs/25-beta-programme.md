@@ -16,6 +16,7 @@ seeds is `closed-beta-2`, in **draft**.
 | Web | deployed; `/beta-testers` answers 200 and is public |
 | Campaign | `closed-beta-2`, **`status = 'draft'`** |
 | `beta_open_blockers` | **`[]`** — both Play URLs set 2026-12-22, window current |
+| Enrolment | **Google Group**, self-service — `20261229100100` is **written, not applied** |
 | Registration window | 24 Dec 2026 00:00 – 10 Jan 2027 23:59:59 IST |
 | Testing started by | 12 Jan 2027 23:59:59 IST |
 | Final write-up by | 31 Jan 2027 23:59:00 IST — **widened from 26 Jan**, so a last-day starter now has 5 days of slack rather than one |
@@ -150,7 +151,7 @@ between the participant's recorded start date and their own final deadline:
 | `/beta` | anyone | unchanged: still a 308 to `/download` |
 | `/admin/beta` | moderators | counts, campaign configuration, announcements, the participant list |
 | `/admin/beta/feedback` | moderators | everything testers have written, with replies |
-| `/admin/beta/emails` | moderators | the CSV of Play addresses, `?all=1` for everybody |
+| `/admin/beta/emails` | moderators | the CSV of Play addresses, `?all=1` for everybody. ❗Not offered on a `google_group` campaign — the Console reads the group, so an exported list has nowhere to be pasted. The route still works for a historical `email_list` one |
 
 ❗ **`/beta` is not the programme, and a first draft of this feature made it
 one.** That address was the Android download page while the app was offered to
@@ -164,6 +165,88 @@ stayed. `npm run positioning:probe` asserts both the status and the target.
 `/beta-testers` is deliberately **not** in `sitemap.ts`. It is a campaign page
 with an end date, and that file is a written list of pages Eraya would be glad
 to have found months from now. `npm run locale:probe` lists it instead.
+
+---
+
+## How somebody reaches the Play tester list
+
+Google Play accepts a closed-track tester list in two shapes, and the campaign
+records which one it runs on. `beta_campaigns.enrolment_mode`:
+
+| Mode | What happens | Who does the work |
+| --- | --- | --- |
+| `email_list` | an administrator exports a CSV from `/admin/beta` and pastes the addresses into the Console | Eraya |
+| `google_group` | participants join a Google Group and the Console reads it | the participant |
+
+`email_list` is the column default, so **every campaign written before
+December 2026 reads back as exactly what it was.** `invited_at`, `invited_by`,
+`admin_beta_mark_invited` and `admin_beta_play_emails` are all untouched and
+all still work. Nothing historical changed.
+
+`closed-beta-2` runs on **`google_group`**, because the Console for
+`app.eraya.mobile` has been switched to one. There is no invitation step on
+it at all: `/admin/beta` hides the CSV exports and the two invitation filters,
+and the dashboard replaces "Wait for your invitation" with "Join the testers'
+group".
+
+### ❗ Self-service changed who does the work, not what Eraya can see
+
+This is the part that is easy to get wrong in the flattering direction. A
+journey with no administrator in it reads as though the system must be
+checking — and it is not, because it cannot.
+
+- There is **no Google Groups API here** and there is not going to be a paid
+  one, so Eraya cannot see who is in the group.
+- The Play Console **still reports only how many testers are opted in**, never
+  which. That finding has not changed; see promise 3 above.
+
+So `group_join_self_reported_at` sits in `self_reported` beside the other two
+claims, the dashboard renders it as "You told us", and a sentence under
+"What we know, and how" says in all six languages that the membership was not
+checked. Nothing moved into the `administrator` object, where observed fact
+lives.
+
+**The reward's terms are unchanged.** `ready_for_review` is installed, tested,
+interim feedback, final write-up — and never the group join. Gating a reward
+on a claim Eraya cannot verify is the same mistake as gating it on an
+administrator's tick, pointed the other way.
+
+### The fifth open blocker
+
+`beta_open_blockers` returns `group_url` when `enrolment_mode` is
+`google_group` and no group is set. It is conditional on the **mode**, not on
+the column alone: an unconditional check would make every historical
+`email_list` campaign permanently unopenable. Both directions are asserted by
+`npm run beta:local` §17b and both have a mutation against them.
+
+### Where the group URL is, and is not
+
+`group_url` is withheld from the public read, from the anon column grant and
+from any signed-in visitor who has not registered — the same boundary the two
+Play URLs sit behind, and for the same reason. Joining the group is what puts
+an address on Google's tester list, so a published group URL opens the closed
+test to anybody who reads the page source. `beta_my_status` hands it to a
+registered participant and nothing else does.
+
+What the public page *does* get is `enrolment_mode`, so it can list the right
+steps to somebody deciding whether to volunteer. Joining a group means handing
+Google an address and appearing on a membership list; that belongs in "what is
+being asked", before registration, not on the dashboard afterwards.
+
+### Troubleshooting is on the install step, not in a help article
+
+"The store says the app is not available" is the most common thing that goes
+wrong, it looks exactly like a broken programme, and it is almost always one
+of five ordinary causes — wrong Google account, group request still pending,
+opt-in not accepted, Play not caught up yet, or a stale Play Store cache. The
+list is rendered on the install step, with the participant's own Play address
+spelled out, because the person who needs it is standing in the store right
+now and the alternative is that they write to support or give up.
+
+❗ **The same Google account for both** is called out separately, in its own
+box, with the address they gave us printed under it. Joining the group with
+one account and opening Play as another is the single failure that produces no
+error anybody can act on.
 
 ---
 
@@ -385,6 +468,8 @@ to stop one upload being a video.
 | `npm run beta:local` | 189 runtime assertions against a real Postgres, real JWTs and real Storage |
 | `npm run beta:local:mutations` | that 23 reinstated defects each make the probe fail **the assertion that names it** |
 | `npm run security:invariants` | structure only; 63/63 including the photograph policies |
+| `npm run beta:local` | 205 live assertions, §17b being the Google Group journey |
+| `npm run beta:local:mutations` | 28 mutations, five of them against §17b |
 | `npm run locale:probe` | `/beta-testers` renders in all six languages |
 | `npm run positioning:probe` | `/beta` still 308s, **and still to `/download`** |
 

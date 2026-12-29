@@ -122,7 +122,19 @@ export async function BetaLanding({
     t("beta.eligibilityIndia"),
   ];
 
+  /*
+   * What the programme asks of somebody, in order.
+   *
+   * ❗ The first item differs by enrolment mode and is listed BEFORE anybody
+   * registers, not after. Joining a Google Group is a real condition — it
+   * means handing Google an address and appearing on a membership list — and
+   * somebody deciding whether to volunteer is entitled to know that before
+   * they commit, not on the dashboard afterwards.
+   */
   const requirements = [
+    ...(campaign.enrolmentMode === "google_group"
+      ? [t("beta.requirementGroup")]
+      : []),
     t("beta.requirementEnrol"),
     t("beta.requirementStay", { days: campaign.minTestingDays }),
     t("beta.requirementInterim", { days: campaign.minInterimFeedbackDays }),

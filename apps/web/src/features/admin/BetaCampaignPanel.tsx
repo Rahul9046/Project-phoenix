@@ -124,6 +124,8 @@ export function BetaCampaignPanel({
       campaign.participantLimit === null ? "" : String(campaign.participantLimit),
     play_optin_url: campaign.playOptInUrl ?? "",
     play_install_url: campaign.playInstallUrl ?? "",
+    enrolment_mode: campaign.enrolmentMode,
+    group_url: campaign.groupUrl ?? "",
     instructions_note: campaign.instructionsNote ?? "",
     terms_version: campaign.termsVersion,
   });
@@ -143,6 +145,8 @@ export function BetaCampaignPanel({
       campaign.participantLimit === null ? "" : String(campaign.participantLimit),
     play_optin_url: campaign.playOptInUrl ?? "",
     play_install_url: campaign.playInstallUrl ?? "",
+    enrolment_mode: campaign.enrolmentMode,
+    group_url: campaign.groupUrl ?? "",
     instructions_note: campaign.instructionsNote ?? "",
     terms_version: campaign.termsVersion,
   };
@@ -411,6 +415,58 @@ export function BetaCampaignPanel({
             value={form.play_install_url}
             onChange={(e) => setForm({ ...form, play_install_url: e.target.value })}
           />
+        </label>
+
+        {/*
+          How testers reach the Play tester list.
+
+          ❗ A select rather than a checkbox, because the two values are two
+          different journeys rather than a feature being on or off — and
+          because `email_list` has to stay nameable: historical campaigns ran
+          that way and reading one back as "google_group unchecked" would be
+          a lie about how it was operated.
+
+          Switching to `google_group` makes the group URL mandatory before
+          the campaign can open; `beta_open_blockers` enforces that and the
+          blocker panel above says so.
+        */}
+        <label className="sm:col-span-2">
+          <span className={label}>Enrolment</span>
+          <select
+            className={field}
+            value={form.enrolment_mode}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                enrolment_mode: e.target.value as typeof form.enrolment_mode,
+              })
+            }
+          >
+            <option value="google_group">
+              Google Group — testers join themselves (no CSV, no invitations)
+            </option>
+            <option value="email_list">
+              Email list — an administrator pastes addresses into the Console
+            </option>
+          </select>
+        </label>
+
+        <label className="sm:col-span-2">
+          <span className={label}>
+            Google Group URL
+            {form.enrolment_mode === "google_group" ? " (required to open)" : ""}
+          </span>
+          <input
+            className={field}
+            placeholder="https://groups.google.com/g/eraya-beta-testers"
+            value={form.group_url}
+            onChange={(e) => setForm({ ...form, group_url: e.target.value })}
+          />
+          <span className="mt-1 block text-meta leading-relaxed text-ink-subtle">
+            Must be a groups.google.com address — the database refuses anything
+            else. Shown only to registered participants, never on the public
+            page: joining the group is what puts an address on the tester list.
+          </span>
         </label>
 
         <label className="sm:col-span-2">

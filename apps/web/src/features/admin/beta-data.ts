@@ -4,11 +4,13 @@ import { createClient } from "@/lib/supabase/server";
 import {
   asBoolean,
   asDict,
+  asEnrolmentMode,
   asNumber,
   asPhase,
   asText,
   readParticipantState,
   type CampaignPhase,
+  type EnrolmentMode,
   type ParticipantState,
 } from "@/features/beta/types";
 
@@ -46,6 +48,18 @@ export type AdminCampaign = {
   participantLimit: number | null;
   playOptInUrl: string | null;
   playInstallUrl: string | null;
+  /**
+   * How testers reach the Play tester list.
+   *
+   * `email_list` is the default and what every campaign before December 2026
+   * was: addresses pasted into the Console by hand. `google_group` is
+   * self-service and has no invitation step at all, which is why the screen
+   * hides the CSV export and the invitation filters when it is set.
+   */
+  enrolmentMode: EnrolmentMode;
+  /** The group participants join. Required before a `google_group` campaign
+      may open — `beta_open_blockers` returns `group_url` while it is null. */
+  groupUrl: string | null;
   instructionsNote: string | null;
   termsVersion: string;
   /**
@@ -62,8 +76,13 @@ export type AdminOverview = {
   counts: {
     registered: number;
     withdrawn: number;
+    /** Both are meaningless on a `google_group` campaign, where nobody is
+        added by hand. Kept because they are the only record of what happened
+        on a campaign that ran the other way. */
     awaitingInvitation: number;
     invited: number;
+    /** ❗ Self-reported. Eraya cannot see a Google Group's membership. */
+    reportedGroupJoined: number;
     reportedEnrolled: number;
     reportedInstalled: number;
     /** A moderator reviewed evidence the participant supplied. Not a Play
@@ -103,6 +122,7 @@ const EMPTY_COUNTS: AdminOverview["counts"] = {
   withdrawn: 0,
   awaitingInvitation: 0,
   invited: 0,
+  reportedGroupJoined: 0,
   reportedEnrolled: 0,
   reportedInstalled: 0,
   evidenceReviewed: 0,
@@ -145,6 +165,8 @@ function readCampaign(raw: unknown): AdminCampaign | null {
         : asNumber(c.participant_limit),
     playOptInUrl: asText(c.play_optin_url),
     playInstallUrl: asText(c.play_install_url),
+    enrolmentMode: asEnrolmentMode(c.enrolment_mode),
+    groupUrl: asText(c.group_url),
     instructionsNote: asText(c.instructions_note),
     termsVersion: String(c.terms_version ?? ""),
     playOptInCount:
@@ -195,6 +217,7 @@ export async function loadBetaOverview(): Promise<AdminOverview | null> {
       withdrawn: asNumber(counts.withdrawn),
       awaitingInvitation: asNumber(counts.awaiting_invitation),
       invited: asNumber(counts.invited),
+      reportedGroupJoined: asNumber(counts.reported_group_joined),
       reportedEnrolled: asNumber(counts.reported_enrolled),
       reportedInstalled: asNumber(counts.reported_installed),
       evidenceReviewed: asNumber(counts.evidence_reviewed),
