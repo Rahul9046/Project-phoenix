@@ -16,7 +16,9 @@ seeds is `closed-beta-2`, in **draft**.
 | Web | deployed; `/beta-testers` answers 200 and is public |
 | Campaign | `closed-beta-2`, **`status = 'draft'`** |
 | `beta_open_blockers` | **`[]`** — both Play URLs set 2026-12-22, window current |
-| Registration window | 24 Dec 2026 – 11 Jan 2027 IST |
+| Registration window | 24 Dec 2026 00:00 – 10 Jan 2027 23:59:59 IST |
+| Testing started by | 12 Jan 2027 23:59:59 IST |
+| Final write-up by | 31 Jan 2027 23:59:00 IST — **widened from 26 Jan**, so a last-day starter now has 5 days of slack rather than one |
 | Participants / feedback | **0 / 0** |
 | `beta_rewards_activation_enabled` | **false** |
 
