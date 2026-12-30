@@ -597,6 +597,15 @@ export const en = {
       lede: "Take it at whatever pace suits you. Nothing here expects anything of you today, and nobody can reach you until you both choose it.",
       cta: "See who's here",
       secondaryCta: "Not just yet",
+      /*
+       * The other ending, for somebody who set out to join the beta testing
+       * programme and was sent away to make an account first. They are not
+       * being welcomed into Eraya here -- they are being handed back the thing
+       * they were two taps from doing when the sign-up got in the way.
+       */
+      betaReturning:
+        "Your account is ready. Taking you back to the beta testing programme so you can finish registering.",
+      betaReturningCta: "Continue to beta registration",
     },
     stepOf: "Step {current} of {total}",
   },
@@ -1474,6 +1483,29 @@ export const en = {
     playEmailLabel: "Your Google Play email address",
     playEmailHint:
       "The Google account signed in on your phone, which is often not the address you use for Eraya. Google will only let you into the test with this exact address.",
+    /*
+     * The pre-filled field, and the three strings that stop it lying.
+     *
+     * ❗ `playEmailPrefilled` says "we have filled this in" and "we have not
+     * checked it", in that order and in the same breath. A box that already
+     * has an address in it reads as a confirmed one, and the only thing
+     * between those two readings is this sentence. Eraya cannot see Google
+     * Play -- that is the finding the whole programme is built around -- so
+     * it must not look as though it has.
+     *
+     * The three `playEmailFind` steps are on the page rather than behind a
+     * link because "check which Google account you are using" is the
+     * instruction everybody has read and nobody has followed.
+     */
+    playEmailPrefilled:
+      "We have filled this in from your Eraya account, because it is usually the same one. Change it if the Google account on your phone is different — we have not checked this against Google Play and cannot.",
+    playEmailFindTitle: "Not sure which Google account your phone uses?",
+    playEmailFindStep1: "Open the Google Play Store app on your phone.",
+    playEmailFindStep2: "Tap your profile picture in the top right corner.",
+    playEmailFindStep3:
+      "The email address shown at the top is the account Google Play is using. That is the one to give us.",
+    playEmailSameAccount:
+      "Use this same Google account for all three steps: joining the testers’ group, joining the test on Google Play, and installing the app. If any of them uses a different account, Google will not see you as a tester and the store will simply say the app is unavailable.",
     confirmAndroid: "I have an Android phone I can install apps on",
     confirmAdult: "I am 18 or over",
     confirmIndia: "My Google Play account works with the Indian store",
