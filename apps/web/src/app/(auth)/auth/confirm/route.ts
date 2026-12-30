@@ -1,10 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cookies } from "next/headers";
 import type { EmailOtpType } from "@supabase/supabase-js";
 
-import { nextRoute } from "@/features/auth/flow";
+import { authRoutes, nextRoute } from "@/features/auth/flow";
 import { loadAuthSession } from "@/features/auth/load-session";
 import { maskEmail } from "@/features/auth/events";
 import { recordServerAuthEvent } from "@/features/auth/server-events";
+import { BETA_INTENT_COOKIE, betaReturnDestination } from "@/features/beta/intent";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -107,10 +109,36 @@ export async function GET(request: NextRequest) {
   // new account goes to phone verification, someone returning mid-onboarding
   // resumes at the screen they stopped on.
   const session = await loadAuthSession(supabase);
+  const onward = nextRoute(session);
+
+  /*
+   * The beta detour, exactly as in `/auth/callback` and for the same reason:
+   * somebody who set out to register, was sent away to make or find an
+   * account, and has now confirmed an email link belonging to one that is
+   * already finished. `/auth/confirm` is the email half of that journey --
+   * the link is often opened in a different tab or a different app, which is
+   * precisely why the intention travels on a cookie rather than on the URL.
+   *
+   * ❗ Only when onboarding has nothing left to ask. A brand new account
+   * confirming its first link goes and does that first, and the cookie waits
+   * for the completion screen. See `features/beta/intent.ts`.
+   */
+  const betaReturn = betaReturnDestination({
+    intent: request.cookies.get(BETA_INTENT_COOKIE)?.value,
+    onboardingFinished: onward === authRoutes.complete,
+  });
+
+  if (betaReturn) {
+    try {
+      (await cookies()).delete(BETA_INTENT_COOKIE);
+    } catch {
+      // Expires on its own within the day either way.
+    }
+  }
 
   // The address is knowable now and only now, because a session exists. Masked
   // here so the unmasked version never reaches the table.
-  return leave(`${origin}${nextRoute(session)}`, {
+  return leave(`${origin}${betaReturn ?? onward}`, {
     ok: true,
     reason: tokenHash ? "link" : "pkce_link",
     identifier: session.user?.email

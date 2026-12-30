@@ -7,6 +7,7 @@ import type { TranslationKey } from "@eraya/i18n";
 
 import { createClient } from "@/lib/supabase/server";
 import { betaErrorKey } from "@/features/beta/errors";
+import { BETA_INTENT_COOKIE } from "@/features/beta/intent";
 import { BETA_SOURCE_COOKIE, normaliseSource } from "@/features/beta/source";
 import {
   FEEDBACK_CATEGORIES,
@@ -78,6 +79,27 @@ export async function registerForBeta(form: FormData): Promise<BetaResult> {
   });
 
   if (error) return failure(error);
+
+  /*
+   * The intention has been carried out, so it is forgotten.
+   *
+   * ❗ The source cookie is deliberately NOT cleared beside it. The two look
+   * alike and are opposite kinds of thing: the source is a label that has
+   * just been written to a row and is worth keeping for the sixty days the
+   * campaign runs, while the intent is an errand, and an errand that has been
+   * run is finished. Leaving it would put somebody who registered this
+   * afternoon back in front of the registration form at tonight's sign-in --
+   * where `/beta-testers/register` would bounce them to their dashboard, so
+   * harmless, but it is a redirect for no reason.
+   *
+   * Only on success. A registration the database refused has not happened,
+   * and the person is going to try again.
+   */
+  try {
+    jar.delete(BETA_INTENT_COOKIE);
+  } catch {
+    // Expires on its own within the day.
+  }
 
   revalidatePath("/beta-testers");
   return { ok: true };

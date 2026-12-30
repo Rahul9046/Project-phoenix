@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { loadAuthSession } from "@/features/auth/load-session";
 import { loadMyStatus, loadPublicCampaign } from "@/features/beta/data";
+import { BetaIntentCookie } from "@/features/beta/IntentCookie";
 import { RegisterForm } from "@/features/beta/RegisterForm";
 import { BetaSourceCookie } from "@/features/beta/SourceCookie";
 import { normaliseSource } from "@/features/beta/source";
@@ -92,6 +93,16 @@ export default async function BetaRegisterPage({
     return (
       <Container>
         {source ? <BetaSourceCookie source={source} /> : null}
+
+        {/*
+          The two buttons below lead out of the programme and into the auth
+          flow, and until this cookie existed nothing led back. Written here
+          rather than on the buttons so that it is set even for somebody who
+          reaches `/login` by some other route from this page -- the browser
+          back button, a bookmark, a link they typed.
+        */}
+        <BetaIntentCookie />
+
         <div className="max-w-xl py-20 sm:py-28">
           <h1 className="text-title text-ink">
             {t("beta.registerNeedAccountTitle")}

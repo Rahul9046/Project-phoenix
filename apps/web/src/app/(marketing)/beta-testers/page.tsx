@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { BetaDashboard } from "@/features/beta/Dashboard";
+import { BetaIntentCookie } from "@/features/beta/IntentCookie";
 import { BetaLanding } from "@/features/beta/Landing";
 import { BetaSourceCookie } from "@/features/beta/SourceCookie";
 import {
@@ -104,6 +105,18 @@ export default async function BetaTestersPage({
     <>
       {/* Null unless the link carried one of the six listed channels. */}
       {source ? <BetaSourceCookie source={source} /> : null}
+
+      {/*
+        Signed out, so an auth detour is ahead of whichever door they take --
+        the "Register for the programme" button, or the "Already taking part?
+        Sign in" link beside it. Both lose the programme today; the cookie is
+        what brings them back to it.
+
+        ❗ Signed out only. A member who is already signed in has no detour,
+        and a cookie written for them would survive until their next sign-in
+        and divert an ordinary return to Eraya. See `IntentCookie.tsx`.
+      */}
+      {signedIn ? null : <BetaIntentCookie />}
 
       {participant && status ? (
         <BetaDashboard

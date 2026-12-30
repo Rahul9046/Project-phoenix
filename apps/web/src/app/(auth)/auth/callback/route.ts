@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 
-import { nextRoute } from "@/features/auth/flow";
+import { authRoutes, nextRoute } from "@/features/auth/flow";
 import { loadAuthSession } from "@/features/auth/load-session";
 import {
   OAUTH_HANDOFF_COOKIE,
@@ -9,6 +9,7 @@ import {
 } from "@/features/auth/oauth-handoff";
 import { classifyProviderError } from "@/features/auth/failure-reason";
 import { recordServerAuthEvent } from "@/features/auth/server-events";
+import { BETA_INTENT_COOKIE, betaReturnDestination } from "@/features/beta/intent";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -117,6 +118,43 @@ export async function GET(request: NextRequest) {
   // new account goes to phone verification, someone returning mid-onboarding
   // resumes at the screen they stopped on.
   const session = await loadAuthSession(supabase);
+  const onward = nextRoute(session);
 
-  return leave(`${origin}${nextRoute(session)}`, { ok: true });
+  /*
+   * The one exception: somebody who set out to join the beta programme, was
+   * told they needed an account, and has now signed in to one that is already
+   * finished. `nextRoute` would send them to the completion screen -- "You're
+   * ready, Rahul", to a member of four months -- and then to the home page,
+   * which is the wrong end of the product entirely.
+   *
+   * ❗ Only when there is nothing left to ask them, which is what
+   * `onboardingFinished` is checking. A brand new Google account comes out of
+   * this handler with onboarding ahead of it and must go and do that first;
+   * the cookie survives and the completion screen honours it at the end. See
+   * `features/beta/intent.ts`, which also explains why no URL is carried here
+   * and so no open redirect is reachable.
+   */
+  const betaReturn = betaReturnDestination({
+    intent: request.cookies.get(BETA_INTENT_COOKIE)?.value,
+    onboardingFinished: onward === authRoutes.complete,
+  });
+
+  if (betaReturn) {
+    /*
+     * Honoured, so forgotten -- otherwise somebody who decides against the
+     * programme is put back in front of the form on every sign-in for a day.
+     *
+     * Through `cookies()` and not `response.cookies`, for the reason set out
+     * on `leave` above: the session itself is written through that store and
+     * mixing the two mechanisms is a documented way to lose a `Set-Cookie`.
+     */
+    try {
+      (await cookies()).delete(BETA_INTENT_COOKIE);
+    } catch {
+      // Expires on its own within the day either way.
+    }
+    return leave(`${origin}${betaReturn}`, { ok: true });
+  }
+
+  return leave(`${origin}${onward}`, { ok: true });
 }

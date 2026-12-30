@@ -109,7 +109,8 @@ export const betaProgrammeTerms: LegalDocument = {
           kind: "list",
           items: [
             "Register during the campaign's registration period. If you came from a particular link — an Instagram post, an invitation — Eraya records which one, and nothing more than which one.",
-            "Join the closed test on Google Play using the Google account you gave us, and install the app from there.",
+            "Join the Eraya testers' group on Google Groups, using the Google account you gave us. Google Play reads that group to decide who is on the test, so joining it is what puts you on the list. The link is in your tester dashboard once you have registered.",
+            "Join the closed test on Google Play using that same Google account, and install the app from there.",
             "Stay in the test for the stated number of days.",
             "Use the app genuinely during that time.",
             "Send feedback on at least the stated number of different days.",
@@ -135,10 +136,14 @@ export const betaProgrammeTerms: LegalDocument = {
           text: "The Play Console does not hold that information for Eraya to read either. It reports how many testers are opted in to a closed test; it does not say which accounts they are. So there is no screen anybody at Eraya can look at to check an individual person, with or without an automated connection.",
         },
         {
+          kind: "paragraph",
+          text: "Eraya cannot see the membership of the Google Group either. You join it yourself on Google's own website, and Eraya has no connection to Google Groups that would let it read who is in one. So the date your dashboard shows against joining the group is the day you told us you had joined — not a membership Eraya has checked.",
+        },
+        {
           kind: "list",
           items: [
-            "What an administrator did: added your Google Play address to the tester list. That is an administrative act. It does not mean you opted in, because being on the list and following the link are two different things.",
-            "What you tell us: that you joined the test, and that you installed the app. Recorded as your word, and shown in your dashboard as your word.",
+            "What an administrator did: for a campaign that enrols people through a Google Group, which is how the current one works, there is no such act — you join the group yourself and Google Play reads it. On a campaign run the older way, an administrator pastes addresses into the Play Console by hand, and your dashboard shows the day yours was added. Either way it only ever means an address is on a list, never that you opted in: being on the list and following the opt-in link are two different things.",
+            "What you tell us: that you joined the group, that you joined the test, and that you installed the app. Recorded as your word, and shown in your dashboard as your word.",
             "What a moderator reviewed: anything you send us — a screenshot of the Play page that says you are a tester, the build information from the app, an answer in a feedback thread. A person judging what you supplied, not a check against Google.",
             "What Eraya observes: the days the app was opened by your account, during your testing period only. This is evidence that you used Eraya. It is not evidence of anything about Google Play, and it does not tell us whether the app came from the Play Store or from Eraya's website — the two look identical to us.",
           ],
@@ -216,7 +221,7 @@ export const betaProgrammeTerms: LegalDocument = {
         {
           kind: "list",
           items: [
-            "The Google Play email address you give us, so that you can be added to the tester list. It is never shown to another member and never appears on your profile.",
+            "The Google Play email address you give us. It is the address the test is matched against, and it is what Eraya shows you on your dashboard so that you can check you are using the same Google account for the group, the test and the app. On a campaign enrolled through a Google Group — which is how the current one works — Eraya does not send it to Google at all: you join the group yourself with it. It is never shown to another member and never appears on your profile.",
             "Your confirmations that you are 18 or over, have an Android phone, and can reach the Indian Play store.",
             "The feedback you send, and any screenshot you attach to it.",
             "Dates: when you registered, when you told us you joined and installed, and when you sent each piece of feedback.",
@@ -293,6 +298,40 @@ export const BETA_TERMS_VERSION = "2026-12-21";
  * have meant editing the seeded campaign's `terms_version` to match, for a
  * document no reader has seen. The first amendment after the campaign opens
  * is a different matter and needs both.
+ *
+ * ---------------------------------------------------------------------------
+ * ❗ 2026-12-30: amended again, and still 2026-12-21. Read this before
+ * assuming it was an oversight.
+ * ---------------------------------------------------------------------------
+ * `closed-beta-2` is now `open`, so the paragraph above says this amendment
+ * needs both halves. It was weighed and the version was deliberately left
+ * alone, on three findings measured against production on the day:
+ *
+ *   1. `beta_participants` holds ZERO rows. Not one person has accepted
+ *      anything, so there is no acceptance pointing at wording nobody saw --
+ *      which is the only harm the rule above exists to prevent. The reason
+ *      survives the campaign opening; it is about acceptances, not status.
+ *
+ *   2. The amendment is a CORRECTION, not a change of terms. Three passages
+ *      described an administrator pasting addresses into the Play Console,
+ *      which stopped being how this campaign works when it moved to a Google
+ *      Group. Nothing asked of a participant changed, nothing offered to one
+ *      changed, and the new wording is strictly more accurate about what
+ *      Eraya can and cannot see. Re-versioning would make a correction look
+ *      like a renegotiation.
+ *
+ *   3. Bumping is not a one-line edit here. `beta_register` refuses a
+ *      submitted version that differs from the CAMPAIGN's, and the campaign's
+ *      lives in a row -- so the constant and `admin_beta_update_campaign`
+ *      have to move together, on a live open campaign, with a window in
+ *      between where the page shows one date beside another. That is a
+ *      deliberate operational act for the owner to take, not a side effect of
+ *      a copy fix.
+ *
+ * The moment a participant exists, this calculus inverts and the next
+ * amendment needs both halves. `BETA_TERMS_EFFECTIVE_DATE` stays at 21
+ * December for the same reason: it is the date these terms took effect, and
+ * they did.
  */
 
 /** Shown on the document, and the date this wording took effect. */
